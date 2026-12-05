@@ -20,6 +20,8 @@ import json, sys, os, math, re, time, datetime, collections, shutil, urllib.requ
 import h3
 
 src, outdir, region = sys.argv[1], sys.argv[2], sys.argv[3]
+# Essai limité explicitement au dossier essai/.
+ADAPT = os.path.normpath(outdir).split(os.sep)[0].lower() == "essai" and (os.environ.get("CIMES_ECART", "adaptatif") == "adaptatif")
 UA = {"User-Agent": "CimesDonnees/1.0 (https://github.com/AntoineRnd/cimes-donnees)"}
 TUILE = 5
 NON = {"private", "no"}
@@ -260,7 +262,7 @@ def fusion(o, e):
 for e in items:
     o = bywd.get(e.get("wd")) if e.get("wd") else None
     if o is not None and e["c"] in ("sommet", "col") and (o["c"] != e["c"] or d(e, o) >= 80): o = None
-    if o is None: o = next((x for x in byname[norm(e["n"])] if not e.get("unnamed") and not x.get("unnamed") and (e["f"] != "cime" and x["f"] != "cime" and d(e, x) < 400 or e["c"] == x["c"] and d(e, x) < 80)), None)
+    if o is None: o = next((x for x in byname[norm(e["n"])] if not e.get("unnamed") and not x.get("unnamed") and not (ADAPT and e.get("_gen") and x.get("_gen")) and (e["f"] != "cime" and x["f"] != "cime" and d(e, x) < 400 or e["c"] == x["c"] and d(e, x) < 80)), None)
     if o is not None: dup += 1; fusion(o, e); continue
     keep.append(e); byname[norm(e["n"])].append(e)
     if e.get("wd"): bywd[e["wd"]] = e
@@ -278,10 +280,28 @@ keep = [e for e in keep if id(e) not in trop]
 # petit patrimoine au nom générique : pas quinze croix pour une même route. Un seul lieu du même type
 # dans un rayon donné (on garde celui qui a une photo). Pas de quota par commune.
 ECART = {"calvaire": 2500, "oratoire": 2500, "lavoir": 700, "chapelle": 700, "moulin": 700, "site": 500}
+# --- ESSAI « distances adaptatives » ---
+ECART_ADAPT = {"calvaire": (1000, 1500), "oratoire": (1000, 1500), "lavoir": (300, 500), "chapelle": (300, 500), "moulin": (300, 500), "site": (300, 400)}
+CULTE_ADAPT = (500, 750)
+PEU_DENSE, INTERMEDIAIRE = 15, 40
+dgrille = collections.defaultdict(list)
+if ADAPT:
+    for e in keep: dgrille[h3.latlng_to_cell(e["lat"], e["lon"], 7)].append(e)
+def densite(e):
+    if "_dens" not in e:
+        e["_dens"] = sum(1 for n in h3.grid_disk(h3.latlng_to_cell(e["lat"], e["lon"], 7), 1) for o in dgrille[n] if d(e, o) < 1000)
+    return e["_dens"]
+def ecart(k, e, base):
+    if not ADAPT: return base
+    ρ = densite(e)
+    if ρ >= INTERMEDIAIRE: return base
+    lo, mid = ECART_ADAPT.get(k, (base, base)) if k != "_culte" else CULTE_ADAPT
+    return lo if ρ < PEU_DENSE else mid
+if ADAPT: print("Essai : distances adaptatives à la densité locale")
 gen = sorted([e for e in keep if e.get("_gen")], key=lambda e: -("img" in e))
 vus = collections.defaultdict(list); trop = set()
 for e in gen:
-    k = e["c"]; r = ECART.get(k, 700)
+    k = e["c"]; r = ecart(k, e, ECART.get(k, 700))
     if any(d(e, o) < r for o in vus[k]): trop.add(id(e)); ecarte(f"{k} générique trop proche d'un autre", e["n"], e["lat"], e["lon"], {}); continue
     vus[k].append(e)
 keep = [e for e in keep if id(e) not in trop]
@@ -292,14 +312,14 @@ cand = sorted([e for e in keep if e.get("_cnc")], key=lambda e: (e["_cnc"], -("i
 grille = collections.defaultdict(list); trop = set()
 for e in cand:
     cl = h3.latlng_to_cell(e["lat"], e["lon"], 7)
-    if any(o["c"] == e["c"] and d(e, o) < 1000 for n in h3.grid_disk(cl, 1) for o in grille[n]):
+    if any(o["c"] == e["c"] and d(e, o) < ecart("_culte", e, 1000) for n in h3.grid_disk(cl, 1) for o in grille[n]):
         trop.add(id(e)); ecarte("lieu de culte non classé à moins de 1 km d'un autre", e["n"], e["lat"], e["lon"], {}); continue
     grille[cl].append(e)
 keep = [e for e in keep if id(e) not in trop]
 MINEUR = {"lavoir", "calvaire", "oratoire", "source", "moulin", "chapelle", "pont"}
 for e in keep:
     if (e["c"] in MINEUR or e.get("_gen")) and not e.get("wd"): e["m"] = 1
-    e.pop("_gen", None); e.pop("_cnc", None)
+    e.pop("_gen", None); e.pop("_cnc", None); e.pop("_dens", None)
 print(f"Lieux retenus : {len(keep)} (doublons fusionnés : {dup})")
 print("Écartés :", dict(rej))
 
