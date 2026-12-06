@@ -17,14 +17,23 @@ types={'sommet':'mountain summit or mountain landscape','col':'mountain pass in 
 families={'cime':'mountain landscape or scenic viewpoint','nature':'natural landscape or public park','patrimoine':'historic landmark or building exterior','curiosite':'outdoor local landmark'}
 negative=['a close-up of street furniture, bench, sign, book exchange box or playground equipment','a concert, sporting event, crowd or festival','a portrait of a person or selfie','a painting, drawing, map, logo or coat of arms','construction works, demolition or scaffolding','a close-up of a small object or plaque','an indoor room or interior unrelated to the exterior landmark','an unrelated street or parking lot']
 cache={}
+ALLOWED_HOSTS={'upload.wikimedia.org','thumb.wikimedia.org'}
+def allowed_url(url):
+    u=urllib.parse.urlparse(url)
+    return u.scheme=='https' and u.hostname in ALLOWED_HOSTS and not u.username and not u.password and u.port in (None,443)
+class CommonsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        if not allowed_url(newurl):raise ValueError('redirect outside Commons')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+opener=urllib.request.build_opener(CommonsRedirect())
 def load(url):
     if url in cache:return cache[url]
     u=urllib.parse.urlparse(url)
-    if u.scheme!='https' or u.hostname!='upload.wikimedia.org':raise ValueError('not Commons')
+    if not allowed_url(url):raise ValueError('not Commons')
     time.sleep(.35)
     req=urllib.request.Request(url,headers={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'})
-    with urllib.request.urlopen(req,timeout=20) as r:
-        if urllib.parse.urlparse(r.geturl()).hostname!='upload.wikimedia.org':raise ValueError('redirect')
+    with opener.open(req,timeout=20) as r:
+        if not allowed_url(r.geturl()):raise ValueError('redirect')
         raw=r.read(3_000_001)
     if len(raw)>3_000_000:raise ValueError('thumbnail too large')
     im=Image.open(io.BytesIO(raw)).convert('RGB')
@@ -68,3 +77,5 @@ for r in out:
     parts.append('<article><a href="'+esc(r['page'])+'"><img loading="lazy" src="'+esc(r['thumb'])+'"></a><b>'+esc(r['name'])+'</b><small>'+esc(r['file'])+'</small><small>'+esc(r['text_quality'])+' / '+esc(r['visual'])+' / '+esc(r.get('margin'))+'</small><small>'+esc(r.get('best_label'))+'</small></article>')
 pathlib.Path('photo-vision.html').write_text(''.join(parts)+'</div>',encoding='utf-8')
 print({k:v for k,v in report.items() if k!='results'})
+
+if not any(r['visual']!='error' for r in out):raise SystemExit('No successful image analysis')
