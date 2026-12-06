@@ -7,6 +7,7 @@ P.add_argument('--region',default='rhone-alpes')
 P.add_argument('--national',action='store_true')
 P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
+P.add_argument('--offset',type=int,default=0)
 P.add_argument('--output',default='photo-audit.json')
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
@@ -33,6 +34,15 @@ def classify(p, file, sources, metadata):
     direct='wikidata' in sources
     desc=norm(re.sub(r'<[^>]+>',' ',metadata.get('ImageDescription',{}).get('value','')))
     depiction=norm(title+' '+desc)
+    # Secondary objects and temporary events do not represent the place itself.
+    secondary=r'\b(ping pong|table de tennis|boite a livres|bibliotheque de rue|banc|poubelle|mobilier urbain|aire de jeux|playground|concert|festival|manifestation|travaux|demolition|chantier|construction site|scaffolding|echafaudage|inauguration|marche de noel|parking|stationnement|panneau|signpost|plaque commemorative|selfie|statue|sculpture)\b'
+    # Apply to the title, not incidental objects mentioned in the description.
+    # An explicitly named sculpture or memorial may itself be the POI.
+    secondary_hit=bool(re.search(secondary,title))
+    if p.get('c') in ('monument','curiosite','fontaine') and exact and re.search(r'\b(statue|sculpture|plaque commemorative)\b',title):
+        secondary_hit=bool(re.search(secondary.replace('|statue|sculpture','').replace('|plaque commemorative',''),title))
+    if secondary_hit:
+        return 'reject'
     suspect=bool(re.search(r'\b(logo|blason|carte|map|portrait|plan cadastral|coat of arms|flag|drapeau|gravure|dessin|painting|illustration|interieur|interior)\b',depiction))
     # A homonymous building must not be used for a natural landmark.
     if p.get('f') in ('cime','nature') and re.search(r'\b(mairie|hotel de ville|eglise|church|town hall|chapelle)\b',title):
@@ -54,6 +64,8 @@ def search(p):
     def add(file,source):
         if file and re.search(r'\.(jpg|jpeg|png|webp)$',file,re.I):
             results.setdefault(file,[]).append(source)
+    if p.get('img'):
+        add(p['img'].removeprefix('File:'),'existing')
     if p.get('wd'):
         j=request('https://www.wikidata.org/w/api.php',{'action':'wbgetentities','ids':p['wd'],'props':'claims|sitelinks','sitefilter':'frwiki','format':'json'})
         e=j.get('entities',{}).get(p['wd'],{})
@@ -71,17 +83,17 @@ def search(p):
                 add(row.get('title','').removeprefix('File:'),mode)
     out=[]
     if results:
-        j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription','iiurlwidth':900,'format':'json'})
+        j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription','iiurlwidth':320,'format':'json'})
         for page in j.get('query',{}).get('pages',{}).values():
             ii=next(iter(page.get('imageinfo',[])),{})
             md=ii.get('extmetadata',{})
             lic=md.get('LicenseShortName',{}).get('value','')
             artist=md.get('Artist',{}).get('value','')
-            if artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
+            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
                 file=page['title'].removeprefix('File:')
                 sources=results.get(file,[])
                 quality=classify(p,file,sources,md)
-                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'review_required':True})
+                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
@@ -97,14 +109,33 @@ for path in paths:
         places.setdefault(str(p['id']),p)
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
-for p in missing[:a.limit]:
+queue=sorted(places.values(),key=lambda p:(not bool(p.get('img')),str(p['id'])))
+for p in queue[a.offset:a.offset+a.limit]:
     candidates=search(p)
-    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'candidates':candidates})
+    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
     if len(rows)%20==0:print('Reviewed candidates for',len(rows),flush=True)
     if sum(errors.values())>=30:break
 report={'total':len(places),'existing_references':len(places)-len(missing),'searched':len(rows),'with_candidates':sum(bool(r['candidates']) for r in rows),'errors':dict(errors),'results':rows}
 report['quality_counts']=dict(collections.Counter(c.get('quality','weak') for row in rows for c in row['candidates']))
 report['places_priority_review']=sum(any(c.get('quality')=='priority_review' for c in row['candidates']) for row in rows)
+report['existing_audited']=sum(bool(r['existing']) for r in rows)
+report['existing_with_licensed_candidate']=sum(any('existing' in c.get('sources',[]) for c in r['candidates']) for r in rows if r['existing'])
+report['new_priority_places']=sum(not r['existing'] and any(c.get('quality')=='priority_review' for c in r['candidates']) for r in rows)
+report['offset']=a.offset
+report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
+# A local HTML contact sheet makes visual review possible without downloading
+# any image into the app. No candidate is approved by creating this sheet.
+import html
+def esc(v): return html.escape(str(v or ''),quote=True)
+parts=['<!doctype html><meta charset="utf-8"><title>CIMES - revue photos</title><style>body{font:16px system-ui;background:#f8f3ea;color:#173d30;margin:24px}section{border-bottom:1px solid #ccc;padding:15px 0}.grid{display:flex;flex-wrap:wrap;gap:12px}article{width:240px;background:white;padding:10px;border-radius:8px}img{width:240px;height:150px;object-fit:contain;background:#eee}small{display:block;overflow-wrap:anywhere}</style><h1>CIMES - revue visuelle des photos</h1><p>Aucune validation automatique. Vérifier le lieu, le sujet et les droits.</p>']
+for row in rows:
+    cs=[c for c in row['candidates'] if c.get('thumb') and (c.get('quality') in ('priority_review','review') or 'existing' in c.get('sources',[]))]
+    if not cs: continue
+    parts.append('<section><h2>'+esc(row['name'])+' - '+esc(row['type'])+'</h2><small>'+esc(row['id'])+' | '+esc(row['lat'])+', '+esc(row['lon'])+'</small><div class="grid">')
+    for c in cs:
+        parts.append('<article><a href="'+esc(c['page'])+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(c['thumb'])+'"></a><b>'+esc(c['quality'])+'</b><small>'+esc(c.get('file'))+'</small><small>'+esc(c.get('artist'))+' | '+esc(c['lic'])+'</small><small>'+esc(', '.join(c.get('sources',[])))+'</small></article>')
+    parts.append('</div></section>')
+pathlib.Path('photo-review.html').write_text(''.join(parts),encoding='utf-8')
 pathlib.Path(a.output).write_text(json.dumps(report,ensure_ascii=False,indent=2))
 print({k:v for k,v in report.items() if k!='results'})
