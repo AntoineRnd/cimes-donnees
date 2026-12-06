@@ -1,0 +1,45 @@
+name: Test vision photos CIMES
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Nombre de miniatures à analyser
+        default: '200'
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Récupérer le dernier audit Grenoble réussi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list --workflow photo-audit.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run"
+          gh run download "$run" -n photo-audit
+          python -c "import json; d=json.load(open('photo-audit.json')); assert d['total'] in (498,499) and d['searched']==d['total'], 'Audit Grenoble complet requis'"
+      - name: Installer le modèle CPU
+        run: |
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 pillow
+      - name: Test de classification visuelle
+        env:
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          python -m py_compile scripts/photo_vision.py
+          python scripts/photo_vision.py --limit "$LIMIT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-vision
+          path: |
+            photo-vision.json
+            photo-vision.html
