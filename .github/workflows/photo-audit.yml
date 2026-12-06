@@ -1,0 +1,36 @@
+name: Audit photos libres CIMES
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        options: [grenoble, region, france]
+        default: grenoble
+      region:
+        type: string
+        default: rhone-alpes
+      limit:
+        type: string
+        default: '500'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Audit sans modification des données
+        env:
+          SCOPE: ${{ inputs.scope }}
+          REGION: ${{ inputs.region }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          args=(--region "$REGION" --limit "$LIMIT")
+          case "$SCOPE" in grenoble) args+=(--grenoble);; france) args+=(--national);; esac
+          python3 -m py_compile scripts/photo_audit.py
+          python3 scripts/photo_audit.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-audit
+          path: photo-audit.json
