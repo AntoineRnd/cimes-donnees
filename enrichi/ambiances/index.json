@@ -10,14 +10,14 @@
   "village": "b",
   "campagne": "c"
  },
- "zones": 205516,
+ "zones": 115631,
  "repartition": {
-  "campagne": 140098,
-  "village": 33598,
-  "montagne": 25438,
-  "grande-ville": 3141,
-  "littoral": 2343,
-  "mediterranee": 898
+  "campagne": 58822,
+  "village": 26514,
+  "montagne": 24689,
+  "littoral": 2415,
+  "grande-ville": 2282,
+  "mediterranee": 909
  },
  "regles": "littoral (mer à 2 km), montagne, grande ville, village, campagne — voir scripts/ambiances.py",
  "sources": [
