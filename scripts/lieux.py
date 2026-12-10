@@ -200,7 +200,11 @@ def rural_sans_nom(t):
     return None
 
 # --- Essai d'enrichissement : littoral et sous-types pour les albums ---
+LITTORAL_GENERIQUE = re.compile(r"^(avant[- ]port|bassin( à flot)?|halte nautique|port( de (plaisance|pêche|peche|commerce|refuge))?|darse|cale|grande plage|plage( (nord|sud|centrale|du centre))?)$", re.I)
 def classer_littoral(t, area):
+    nom = (t.get("name:fr") or t.get("name") or "").strip()
+    if re.search(r"\bpriv[ée]e?s?\b", nom, re.I) or t.get("access") in ("private", "no", "customers") or t.get("foot") in ("private", "no"): return None, None
+    if LITTORAL_GENERIQUE.match(nom) and not (t.get("wikidata") or t.get("wikipedia")): return None, None
     n, mm = t.get("natural"), t.get("man_made")
     if n == "beach" and area >= 2000: return ("nature", "site"), "plage"
     if n == "dune": return ("nature", "site"), "dune"
@@ -258,9 +262,12 @@ with open(src, encoding="utf-8") as f:
         wd = t.get("wikidata") if re.fullmatch(r"Q\d+", t.get("wikidata") or "") else None
         c = classer(t, area, wd)
         t2 = None
+        lit = False
         if ENRICHI and not sansnom:
             coastal, t2 = classer_littoral(t, area)
-            if not c: c = coastal
+            if not c:
+                c = coastal
+                lit = c is not None
         if not c: ecarte("pas assez notable", nom, la, lo, t); continue
         # noms génériques sans fiche : un « Monument aux morts » ou une « Ruine » par village n'est pas une découverte
         # … sauf le petit patrimoine rural (lavoir, chapelle, calvaire, oratoire, moulin, menhir) : gardé en lieu secondaire,
@@ -283,6 +290,7 @@ with open(src, encoding="utf-8") as f:
         if ENRICHI:
             t2 = t2 or sous_type(t, c, nom)
             if t2: e["t2"] = t2
+            if lit: e["_lit"] = True
             if acces_incertain(t, c, wd): e["acc"] = "?"
             if classe(t): e["mho"] = 1
         com = t.get("wikimedia_commons") or ""
@@ -293,11 +301,11 @@ with open(src, encoding="utf-8") as f:
 PRIO = {"cime": 0, "patrimoine": 1, "nature": 2, "curiosite": 3}
 def norm(s): return re.sub(r"[^a-z0-9]", "", s.lower().replace("é", "e").replace("è", "e").replace("ê", "e").replace("â", "a").replace("ô", "o").replace("î", "i").replace("ç", "c"))
 def d(a, b): return math.hypot((a["lon"] - b["lon"]) * 111320 * math.cos(math.radians(a["lat"])), (a["lat"] - b["lat"]) * 110540)
-items.sort(key=lambda e: (PRIO[e["f"]], -("poly" in e), -("wd" in e)))
+items.sort(key=lambda e: (bool(e.get("_lit")), PRIO[e["f"]], -("poly" in e), -("wd" in e)))
 keep, bywd, byname = [], {}, collections.defaultdict(list); dup = 0
 def fusion(o, e):
     """garde un seul lieu, en récupérant ce qui manque (contour, fiche Wikidata, photo)"""
-    for k in ("poly", "ha", "wd", "img", "ele"):
+    for k in ("poly", "ha", "wd", "img", "ele") + (("t2",) if ENRICHI else ()):
         if e.get(k) is not None and o.get(k) is None: o[k] = e[k]
     if o.get("wd"): bywd[o["wd"]] = o
 for e in items:
@@ -456,7 +464,9 @@ print(f"Fiches Wikidata : {len(ids)} · avec photo : {nimg}")
 # --- tuiles ---
 shutil.rmtree(outdir, ignore_errors=True); os.makedirs(outdir, exist_ok=True)
 tu = collections.defaultdict(list)
-for e in keep: tu[h3.latlng_to_cell(e["lat"], e["lon"], TUILE)].append(e)
+for e in keep:
+    e.pop("_lit", None)
+    tu[h3.latlng_to_cell(e["lat"], e["lon"], TUILE)].append(e)
 for k, L in tu.items():
     with open(f"{outdir}/{k}.json", "w", encoding="utf-8") as f: json.dump({"elements": L}, f, ensure_ascii=False, separators=(",", ":"))
 stats = collections.Counter(f'{e["f"]}/{e["c"]}' for e in keep)
