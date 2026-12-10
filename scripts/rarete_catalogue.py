@@ -10,7 +10,7 @@ def main():
     p.add_argument("--catalogue", required=True, type=pathlib.Path)
     p.add_argument("--sortie", required=True, type=pathlib.Path)
     a=p.parse_args()
-    paths=sorted(a.catalogue.glob("*/lieux/*.json"))
+    paths=sorted(f for f in a.catalogue.glob("*/lieux/*.json") if f.name != "index.json")
     regions={f.parent.parent.name for f in paths}
     assert len(regions)==22, f"22 régions attendues, trouvé {len(regions)}"
     all_ids=set(); named=[]; unnamed=0

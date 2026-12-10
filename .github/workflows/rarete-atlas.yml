@@ -7,6 +7,8 @@ on:
       - essai-catalogue-enrichi
     paths:
       - '.github/workflows/rarete-atlas.yml'
+      - 'scripts/rarete_catalogue.py'
+      - 'scripts/rarete_finale.py'
 
 permissions:
   contents: write
