@@ -1,0 +1,165 @@
+{
+ "version": "2026-12-10",
+ "statut": "corrigee",
+ "decision": "Plancher exceptionnel 4,25 ; plancher remarquable 2,0 ; rareté indépendante de l'accès physique ; noms génériques jamais exceptionnels ; lieux sans nom toujours classiques (illustration générique, hors albums thématiques) ; aucune promotion pour remplir un quota ; pas de bonus photo.",
+ "corrections_de_score": [
+  "t2 dune/cap prioritaire sur la catégorie sommet",
+  "t2 memorial ignoré hors monument/curiosité/site",
+  "cathédrales, basiliques, abbatiales, collégiales, abbayes : base 1,5"
+ ],
+ "methode": {
+  "score": "base du type + bonus monument historique (classé 1,5 / inscrit 0,75 / autre 0,5) + min(2 ; 0,5·log2(1 + articles Wikipédia))",
+  "classement": "national, par score puis articles Wikipédia, altitude, surface, puis md5(id)",
+  "quotas_max": {
+   "exceptionnelle": "5 %",
+   "remarquable": "20 %"
+  },
+  "planchers": {
+   "exceptionnelle": 4.25,
+   "remarquable": 2.0
+  },
+  "noms_generiques": "au plus remarquable"
+ },
+ "lieux_nommes": 181741,
+ "lieux_sans_nom": {
+  "nombre": 3558,
+  "rarete": "classique"
+ },
+ "repartition": {
+  "exceptionnelle": {
+   "lieux": 5173,
+   "pct": 2.85
+  },
+  "remarquable": {
+   "lieux": 36348,
+   "pct": 20.0
+  },
+  "classique": {
+   "lieux": 140220,
+   "pct": 77.15
+  }
+ },
+ "temoins": {
+  "Château de Chambord": "exceptionnelle",
+  "Palais des Papes": "exceptionnelle",
+  "Cathédrale Notre-Dame de Paris": "exceptionnelle",
+  "Basilique du Sacré-Cœur": "exceptionnelle",
+  "Dune du Pilat": "exceptionnelle",
+  "Pont du Gard": "exceptionnelle",
+  "Cité de Carcassonne": "exceptionnelle",
+  "Tour Eiffel": "exceptionnelle",
+  "Ancien Château": "remarquable"
+ },
+ "par_region": {
+  "alsace": {
+   "exceptionnelle_pct": 2.2,
+   "remarquable_pct": 13.3,
+   "lieux": 5162
+  },
+  "aquitaine": {
+   "exceptionnelle_pct": 3.7,
+   "remarquable_pct": 19.8,
+   "lieux": 10925
+  },
+  "auvergne": {
+   "exceptionnelle_pct": 6.8,
+   "remarquable_pct": 20.4,
+   "lieux": 6056
+  },
+  "basse-normandie": {
+   "exceptionnelle_pct": 4.7,
+   "remarquable_pct": 20.6,
+   "lieux": 5673
+  },
+  "bourgogne": {
+   "exceptionnelle_pct": 4.6,
+   "remarquable_pct": 15.4,
+   "lieux": 6866
+  },
+  "bretagne": {
+   "exceptionnelle_pct": 2.4,
+   "remarquable_pct": 17.9,
+   "lieux": 11689
+  },
+  "centre": {
+   "exceptionnelle_pct": 4.4,
+   "remarquable_pct": 19.8,
+   "lieux": 7388
+  },
+  "champagne-ardenne": {
+   "exceptionnelle_pct": 2.5,
+   "remarquable_pct": 16.1,
+   "lieux": 4552
+  },
+  "corse": {
+   "exceptionnelle_pct": 0.6,
+   "remarquable_pct": 18.4,
+   "lieux": 3769
+  },
+  "franche-comte": {
+   "exceptionnelle_pct": 1.8,
+   "remarquable_pct": 18.0,
+   "lieux": 5712
+  },
+  "haute-normandie": {
+   "exceptionnelle_pct": 4.0,
+   "remarquable_pct": 15.6,
+   "lieux": 3078
+  },
+  "ile-de-france": {
+   "exceptionnelle_pct": 3.1,
+   "remarquable_pct": 19.3,
+   "lieux": 7900
+  },
+  "languedoc-roussillon": {
+   "exceptionnelle_pct": 2.1,
+   "remarquable_pct": 19.9,
+   "lieux": 13049
+  },
+  "limousin": {
+   "exceptionnelle_pct": 1.8,
+   "remarquable_pct": 11.8,
+   "lieux": 4800
+  },
+  "lorraine": {
+   "exceptionnelle_pct": 1.4,
+   "remarquable_pct": 11.5,
+   "lieux": 7802
+  },
+  "midi-pyrenees": {
+   "exceptionnelle_pct": 2.2,
+   "remarquable_pct": 23.2,
+   "lieux": 15976
+  },
+  "nord-pas-de-calais": {
+   "exceptionnelle_pct": 1.1,
+   "remarquable_pct": 8.0,
+   "lieux": 5934
+  },
+  "pays-de-la-loire": {
+   "exceptionnelle_pct": 4.4,
+   "remarquable_pct": 19.2,
+   "lieux": 8037
+  },
+  "picardie": {
+   "exceptionnelle_pct": 3.4,
+   "remarquable_pct": 16.1,
+   "lieux": 4672
+  },
+  "poitou-charentes": {
+   "exceptionnelle_pct": 5.1,
+   "remarquable_pct": 21.6,
+   "lieux": 5021
+  },
+  "provence-alpes-cote-d-azur": {
+   "exceptionnelle_pct": 1.7,
+   "remarquable_pct": 30.2,
+   "lieux": 16421
+  },
+  "rhone-alpes": {
+   "exceptionnelle_pct": 2.4,
+   "remarquable_pct": 25.6,
+   "lieux": 21259
+  }
+ }
+}
