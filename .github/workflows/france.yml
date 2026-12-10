@@ -9,7 +9,7 @@ on:
         required: true
       dossier:
         description: "data (utilisé par l'appli) ou essai (pour comparer sans toucher à l'appli)"
-        default: "data"
+        default: "enrichi"
         required: true
 
 permissions:
@@ -21,6 +21,14 @@ jobs:
     outputs:
       regions: ${{ steps.r.outputs.regions }}
     steps:
+      - name: Guard experimental output
+        env:
+          OUTPUT_DIR: ${{ inputs.dossier }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          test "$BRANCH" = "essai-catalogue-enrichi"
+          test "$OUTPUT_DIR" = "enrichi"
+
       - id: r
         run: |
           T="alsace aquitaine auvergne basse-normandie bourgogne bretagne centre champagne-ardenne corse franche-comte haute-normandie ile-de-france languedoc-roussillon limousin lorraine midi-pyrenees nord-pas-de-calais pays-de-la-loire picardie poitou-charentes provence-alpes-cote-d-azur rhone-alpes"

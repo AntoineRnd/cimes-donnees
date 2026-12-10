@@ -9,7 +9,7 @@ on:
         required: true
       dossier:
         description: "data (utilisé par l'appli) ou essai (pour comparer sans toucher à l'appli)"
-        default: "data"
+        default: "enrichi"
         required: true
   workflow_call:
     inputs:
@@ -18,7 +18,7 @@ on:
         required: true
       dossier:
         type: string
-        default: "data"
+        default: "enrichi"
 
 permissions:
   contents: write
@@ -28,6 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
+      - name: Guard experimental output
+        env:
+          OUTPUT_DIR: ${{ inputs.dossier }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          test "$BRANCH" = "essai-catalogue-enrichi"
+          test "$OUTPUT_DIR" = "enrichi"
+
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -77,6 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           SLUG=$(basename "${{ inputs.region }}")
+          ENRICHI=0; LITTORAL=""
+          if [ "${{ inputs.dossier }}" = "enrichi" ]; then ENRICHI=1; LITTORAL="nwr/natural=beach,dune,cape nwr/man_made=lighthouse nwr/leisure=marina nwr/harbour=yes nwr/landuse=harbour"; fi
           osmium tags-filter /tmp/region.osm.pbf \
             n/natural=peak,saddle,hill n/mountain_pass=yes n/tourism=viewpoint \
             nwr/historic=castle,fort,ruins,tower,city_gate,citywalls,archaeological_site,monument,manor,memorial \
@@ -84,11 +94,11 @@ jobs:
             nwr/natural=water,cave_entrance,arch,rock,stone,gorge,waterfall,tree nwr/waterway=waterfall \
             nwr/tourism=attraction,museum,artwork,viewpoint nwr/place=square nwr/heritage nwr/ref:mhs nwr/amenity=fountain,lavoir,place_of_worship,theatre,townhall,library \
             nwr/man_made=windmill,watermill nwr/historic=wayside_cross,wayside_shrine,bridge,church,chapel,windmill,watermill,megalith,standing_stone \
-            n/natural=spring nwr/building=lavoir,chapel \
+            n/natural=spring nwr/building=lavoir,chapel $LITTORAL \
             -o /tmp/lieux.osm.pbf --overwrite
           osmium export /tmp/lieux.osm.pbf -f geojsonseq --add-unique-id=type_id -o /tmp/lieux.geojsonseq --overwrite
           ls -lh /tmp/lieux.geojsonseq
-          python3 scripts/lieux.py /tmp/lieux.geojsonseq "${{ inputs.dossier }}/$SLUG/lieux" "$SLUG"
+          CIMES_ENRICHI="$ENRICHI" python3 scripts/lieux.py /tmp/lieux.geojsonseq "${{ inputs.dossier }}/$SLUG/lieux" "$SLUG"
           rm -f /tmp/lieux.geojsonseq /tmp/lieux.osm.pbf
           du -sh "${{ inputs.dossier }}/$SLUG/lieux"
 

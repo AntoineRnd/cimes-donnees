@@ -23,6 +23,8 @@ src, outdir, region = sys.argv[1], sys.argv[2], sys.argv[3]
 UA = {"User-Agent": "CimesDonnees/1.0 (https://github.com/AntoineRnd/cimes-donnees)"}
 TUILE = 5
 NON = {"private", "no"}
+# Experimental Atlas metadata only.
+ENRICHI = os.environ.get("CIMES_ENRICHI") == "1" and "enrichi" in os.path.normpath(outdir).split(os.sep)
 
 def num(v):
     try: return float(str(v).replace(",", ".").replace("m", "").strip())
@@ -197,6 +199,38 @@ def rural_sans_nom(t):
         return {"dolmen": "Dolmen", "passage_grave": "Allée couverte", "gallery_grave": "Allée couverte", "stone_circle": "Cromlech"}.get(mt, "Menhir")
     return None
 
+# --- Essai d'enrichissement : littoral et sous-types pour les albums ---
+def classer_littoral(t, area):
+    n, mm = t.get("natural"), t.get("man_made")
+    if n == "beach" and area >= 2000: return ("nature", "site"), "plage"
+    if n == "dune": return ("nature", "site"), "dune"
+    if n == "cape": return ("nature", "site"), "cap"
+    if mm == "lighthouse": return ("patrimoine", "tour"), "phare"
+    if t.get("leisure") == "marina" or t.get("harbour") == "yes" or t.get("landuse") == "harbour": return ("curiosite", "curiosite"), "port"
+    return None, None
+
+def sous_type(t, c, nom):
+    nm, typ = nom.lower(), c[1]
+    if typ == "chateau":
+        if nm.startswith("hôtel") or nm.startswith("hotel"): return "hotel_particulier"
+        if t.get("historic") == "manor" or nm.startswith("manoir"): return "manoir"
+        return "chateau"
+    if t.get("tourism") == "artwork": return "sculpture" if t.get("artwork_type") in ("sculpture", "statue", "relief", "installation") else "art_urbain"
+    if t.get("tourism") == "museum": return "musee"
+    if t.get("place") == "square" or re.match(r"(place|square|esplanade|quai|parvis|cours)\b", nm):
+        return "place" if typ in ("parc", "monument") else None
+    if t.get("historic") in ("memorial", "monument"): return "memorial"
+    if typ in ("eglise", "chapelle", "temple", "synagogue", "mosquee"): return "culte"
+    return None
+
+def acces_incertain(t, c, wd):
+    # Wikidata alone is not evidence of access.
+    if t.get("access") in ("permissive", "customers", "destination", "private", "no") or t.get("foot") in ("no", "private"):
+        return True
+    if c[1] in ("chateau", "grotte", "source", "ruines", "moulin") or t.get("historic") == "manor" or t.get("man_made") == "lighthouse":
+        return not (t.get("access") == "yes" or t.get("opening_hours") not in (None, "", "closed", "off") or t.get("tourism") in ("attraction", "museum") or t.get("fee") == "yes")
+    return False
+
 BANAL_NOM = re.compile(r"^(maisons?|immeubles?|b[âa]timents?|hangars?|fermes?|logis|terrain\b.*|pelouse\b.*|maison d'habitation|ensemble immobilier)$", re.I)
 GENERIQUE = re.compile(r"^(monuments? aux morts.*|ruines?|vestiges?|parcours de sant[ée]|aire de jeux.*|square|jardin|parc|fontaine|lavoir|calvaire|croix|tour|ch[âa]teau|chapelle|[ée]glise|moulin|source|pont|oratoire|croix de mission|vieux pont)$", re.I)
 rej = collections.Counter(); items = []
@@ -223,6 +257,10 @@ with open(src, encoding="utf-8") as f:
         la, lo, area, poly = gm
         wd = t.get("wikidata") if re.fullmatch(r"Q\d+", t.get("wikidata") or "") else None
         c = classer(t, area, wd)
+        t2 = None
+        if ENRICHI and not sansnom:
+            coastal, t2 = classer_littoral(t, area)
+            if not c: c = coastal
         if not c: ecarte("pas assez notable", nom, la, lo, t); continue
         # noms génériques sans fiche : un « Monument aux morts » ou une « Ruine » par village n'est pas une découverte
         # … sauf le petit patrimoine rural (lavoir, chapelle, calvaire, oratoire, moulin, menhir) : gardé en lieu secondaire,
@@ -242,6 +280,11 @@ with open(src, encoding="utf-8") as f:
         if rural and not wd and (sansnom or GENERIQUE.match(nom)): e["_gen"] = 1      # lieu rural au nom générique
         if c[1] in CULTE and not classe(t): e["_cnc"] = 1 if t.get("wikipedia") else 2  # lieu de culte non classé (1 = avec article)
         if wd: e["wd"] = wd
+        if ENRICHI:
+            t2 = t2 or sous_type(t, c, nom)
+            if t2: e["t2"] = t2
+            if acces_incertain(t, c, wd): e["acc"] = "?"
+            if classe(t): e["mho"] = 1
         com = t.get("wikimedia_commons") or ""
         if com.startswith("File:"): e["img"] = com[5:]
         items.append(e)
@@ -355,10 +398,10 @@ else:
     print(f"Points hauts devenus des cimes : {nh} (une par butte) · tuiles d'altitude lues : {len(DEMC)}")
 
 # --- Wikidata : photo (P18) et courte description en français, par lots de 50 ---
-ids = sorted({e["wd"] for e in keep if e.get("wd")}); WD = {}
+ids = sorted({e["wd"] for e in keep if e.get("wd")}); WD = {}; WDX = {}
 for i in range(0, len(ids), 50):
     q = "|".join(ids[i:i + 50])
-    url = "https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode({"action": "wbgetentities", "ids": q, "props": "claims|descriptions", "languages": "fr", "format": "json"})
+    url = "https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode({"action": "wbgetentities", "ids": q, "props": "claims|descriptions" + ("|sitelinks" if ENRICHI else ""), "languages": "fr", "format": "json"})
     for essai in range(3):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r: data = json.load(r)
@@ -368,17 +411,45 @@ for i in range(0, len(ids), 50):
                 except (KeyError, IndexError, TypeError): pass
                 desc = ((ent.get("descriptions") or {}).get("fr") or {}).get("value")
                 WD[qid] = (img, desc)
+                if ENRICHI:
+                    sl = sum(1 for k in (ent.get("sitelinks") or {}) if k.endswith("wiki") and k not in ("commonswiki", "specieswiki", "metawiki", "wikidatawiki", "mediawikiwiki", "sourceswiki", "incubatorwiki", "outreachwiki", "testwiki", "test2wiki", "foundationwiki"))
+                    def claim_ids(prop):
+                        result = []
+                        for x in (ent.get("claims") or {}).get(prop, []):
+                            if x.get("rank") == "deprecated": continue
+                            value = ((x.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+                            if isinstance(value, dict) and value.get("id"): result.append(value["id"])
+                        return result
+                    WDX[qid] = {"sl": sl, "prot": claim_ids("P1435"), "p31": next(iter(claim_ids("P31")), None)}
             break
         except Exception as ex:
             if essai == 2: print(f"::warning::Wikidata indisponible pour un lot ({ex})")
             time.sleep(3)
     time.sleep(0.3)
+PROT = {}
+if ENRICHI:
+    pq = sorted({q for x in WDX.values() for q in x["prot"]})
+    for i in range(0, len(pq), 50):
+        url = "https://www.wikidata.org/w/api.php?" + urllib.parse.urlencode({"action": "wbgetentities", "ids": "|".join(pq[i:i + 50]), "props": "labels", "languages": "fr", "format": "json"})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
+                for q, ent in (json.load(r).get("entities") or {}).items():
+                    lab = (((ent.get("labels") or {}).get("fr") or {}).get("value") or "").lower()
+                    PROT[q] = 2 if "monument historique" in lab and "classé" in lab else 1 if "monument historique" in lab and "inscrit" in lab else 0
+        except Exception as ex: print(f"::warning::libellés de protection indisponibles ({ex})")
+    print("Protections rencontrées :", {q: v for q, v in PROT.items() if v})
 nimg = 0
 for e in keep:
     if e.get("wd") in WD:
         img, desc = WD[e["wd"]]
         if img and not e.get("img"): e["img"] = img
         if desc: e["desc"] = desc[:140]
+    if ENRICHI and e.get("wd") in WDX:
+        x = WDX[e["wd"]]
+        e["sl"] = x["sl"]
+        mh = max([PROT.get(q, 0) for q in x["prot"]] or [0])
+        if mh: e["mh"] = mh
+        if x["p31"]: e["p31"] = x["p31"]
     if e.get("img"): nimg += 1
 print(f"Fiches Wikidata : {len(ids)} · avec photo : {nimg}")
 
