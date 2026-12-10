@@ -478,6 +478,68 @@ for e in keep:
     if e.get("img"): nimg += 1
 print(f"Fiches Wikidata : {len(ids)} · avec photo : {nimg}")
 
+# --- Continuité des collections Atlas (catalogue expérimental uniquement) ---
+def continuite_atlas(anciens, actuels, historique):
+    """Ne transfère un identifiant que si le rapprochement est unique et documenté."""
+    actifs = {e["id"]: e for e in actuels}
+    parwd = collections.defaultdict(list)
+    parnom = collections.defaultdict(list)
+    for e in actuels:
+        if e.get("wd"): parwd[e["wd"]].append(e)
+        if not e.get("unnamed"): parnom[norm(e["n"])].append(e)
+    alias = collections.defaultdict(set)
+    for e in actuels:
+        for a in e.get("aliases", []):
+            if a not in actifs: alias[a].add(e["id"])
+    retires = dict(historique)
+    # Inclure les retraits passés pour permettre la réapparition d'un lieu.
+    sources = {i: r["lieu"] for i, r in historique.items() if isinstance(r, dict) and isinstance(r.get("lieu"), dict)}
+    sources.update({e["id"]: e for e in anciens})
+    for i, old in sources.items():
+        if i in actifs:
+            retires.pop(i, None)
+            continue
+        candidats = set(alias.get(i, set()))
+        if not candidats and old.get("wd"):
+            candidats = {e["id"] for e in parwd[old["wd"]] if d(old, e) <= 400 and (old["c"] == e["c"] or norm(old["n"]) == norm(e["n"]))}
+        if not candidats and not old.get("unnamed") and norm(old["n"]):
+            candidats = {e["id"] for e in parnom[norm(old["n"])] if old["c"] == e["c"] and d(old, e) <= 80 and not (old.get("wd") and e.get("wd") and old["wd"] != e["wd"])}
+        record = {"lieu": old, "statut": "retire"}
+        if len(candidats) == 1:
+            cible = next(iter(candidats))
+            record.update(statut="alias", cible=cible)
+            alias[i].add(cible)
+        retires[i] = record
+    # Une collision ne doit jamais transférer une collection arbitrairement.
+    for e in actuels:
+        e.pop("aliases", None)
+    for i, cibles in alias.items():
+        if i not in actifs and len(cibles) == 1:
+            cible = next(iter(cibles))
+            actifs[cible].setdefault("aliases", []).append(i)
+        elif i in retires:
+            retires[i]["statut"] = "retire"
+            retires[i].pop("cible", None)
+    for e in actuels:
+        if "aliases" in e: e["aliases"].sort()
+    return retires
+
+retires = {}
+if ENRICHI:
+    anciens = []
+    index_prec = os.path.join(outdir, "index.json")
+    chemin_retires = os.path.join(os.path.dirname(outdir), "retires.json")
+    if os.path.exists(index_prec):
+        with open(index_prec, encoding="utf-8") as f: precedent = json.load(f)
+        for t in precedent["tuiles"]:
+            with open(os.path.join(outdir, t + ".json"), encoding="utf-8") as f:
+                anciens.extend(json.load(f)["elements"])
+    if os.path.exists(chemin_retires):
+        with open(chemin_retires, encoding="utf-8") as f: retires = json.load(f)["lieux"]
+    if not keep: sys.exit("ERREUR : aucun lieu retenu ; ancien catalogue préservé.")
+    retires = continuite_atlas(anciens, keep, retires)
+    print("Continuité Atlas :", dict(collections.Counter(r["statut"] for r in retires.values())))
+
 # --- tuiles ---
 shutil.rmtree(outdir, ignore_errors=True); os.makedirs(outdir, exist_ok=True)
 tu = collections.defaultdict(list)
@@ -497,3 +559,8 @@ if not keep: sys.exit("ERREUR : aucun lieu retenu.")
 for k in tu:
     with open(f"{outdir}/{k}.json", encoding="utf-8") as f: assert json.load(f)["elements"]
 print("Tuiles écrites et vérifiées :", len(tu))
+if ENRICHI:
+    with open(chemin_retires + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "lieux": retires}, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(chemin_retires + ".tmp", chemin_retires)
+
