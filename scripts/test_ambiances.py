@@ -27,6 +27,15 @@ eq(A.classify(47.0,1.0,"00000",D,M,None,0),"campagne","commune inconnue")
 eq(A.classify(43.21,2.36,"11069",D,M,45,0),"campagne","Carcassonne hors grille : campagne, pas méditerranée")
 eq(A.is_med(43.70,7.26),True,"Nice");eq(A.is_med(43.48,-1.56),False,"Biarritz");eq(A.is_med(48.6,-1.5),False,"Mont-Saint-Michel")
 eq(A.is_med(42.52,3.10),True,"Collioure");eq(A.is_med(46.40,6.59),False,"Léman (pas de mer de toute façon)")
+# Commune qui contient le centre prioritaire sur une commune voisine.
+z=h3.latlng_to_cell(48.86,2.35,7)
+lat,lon=h3.cell_to_latlng(z)
+a1,b1=h3.cell_to_boundary(z)[0]
+def ring(a,b,d):
+    return [(a-d,b-d),(a-d,b+d),(a+d,b+d),(a+d,b-d),(a-d,b-d)]
+sliver=ring((lat+a1)/2,(lon+b1)/2,0.00004)
+center=ring(lat,lon,0.00004)
+eq(A.assign_communes([("00001",sliver,[],"voisine"),("00002",center,[],"centrale")])[z],"00002","commune au centre prioritaire")
 # 2. chaîne complète sur un petit territoire inventé
 T=tempfile.mkdtemp()
 def sq(code,lat,lon,d=0.06):
@@ -43,8 +52,9 @@ w.poly([[[4,42],[7,42],[7,43.31],[4,43.31],[4,42]]]);w.record(2);w.close()
 with zipfile.ZipFile(f"{T}/mer.zip","w") as z:
     for k,b in buf.items(): z.writestr(f"water_polygons.{k}",b.getvalue())
 os.makedirs(f"{T}/cat/rhone-alpes/lieux")
-json.dump({"elements":[{"id":"n1","c":"sommet","lat":45.88,"lon":6.89,"ele":3842,"n":"Aiguille"},{"id":"n2","c":"sommet","lat":46.33,"lon":6.62,"ele":700,"n":"Colline"}]},open(f"{T}/cat/rhone-alpes/lieux/x.json","w"))
-W=[{"lieu":"plage (à 1 km de la mer)","lat":44.66,"lon":-1.14,"attendu":["littoral"]},
+json.dump({"elements":[{"id":"n1","c":"sommet","lat":45.88,"lon":6.89,"ele":3842,"n":"Aiguille"},{"id":"n2","c":"sommet","lat":46.33,"lon":6.62,"ele":700,"n":"Colline"},{"id":"n3","c":"site","lat":44.66,"lon":-1.23,"n":"Îlot"}]},open(f"{T}/cat/rhone-alpes/lieux/x.json","w"))
+W=[{"lieu":"îlot hors contour simplifié","lat":44.66,"lon":-1.23,"attendu":["littoral"]},
+   {"lieu":"plage (à 1 km de la mer)","lat":44.66,"lon":-1.14,"attendu":["littoral"]},
    {"lieu":"arrière-pays (à 8 km de la mer)","lat":44.66,"lon":-1.05,"attendu":["campagne","village"]},
    {"lieu":"Marseille, bord de mer","lat":43.32,"lon":5.37,"attendu":["mediterranee"]},
    {"lieu":"Marseille, quartiers nord à 7 km","lat":43.38,"lon":5.37,"attendu":["grande-ville"]},

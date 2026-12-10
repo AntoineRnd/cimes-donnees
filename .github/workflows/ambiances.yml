@@ -11,6 +11,9 @@ on:
       - essai-catalogue-enrichi
     paths:
       - '.github/workflows/ambiances.yml'
+      - 'scripts/ambiances.py'
+      - 'scripts/test_ambiances.py'
+      - 'scripts/ambiances-temoins.json'
 
 permissions:
   contents: write

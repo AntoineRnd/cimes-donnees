@@ -37,6 +37,7 @@ def load_communes(path):
     gj=json.load(opener(path));out=[]
     for f in gj["features"]:
         pr=f["properties"];code=str(pr.get("code") or pr.get("insee") or pr.get("INSEE_COM") or "")
+        if code.startswith(("97","98")): continue  # périmètre métropolitain du catalogue des 22 régions
         g=f["geometry"];polys=g["coordinates"] if g["type"]=="MultiPolygon" else [g["coordinates"]]
         for poly in polys:
             out.append((code,[(y,x) for x,y in poly[0]],[[(y,x) for x,y in hole] for hole in poly[1:]],pr.get("nom","")))
@@ -133,6 +134,58 @@ def classify(lat,lon,commune,dens,mont,sea_km,peak):
     if g==1 or (g==2 and pop>=30000): return "grande-ville"
     if g in (2,3,4,5): return "village"
     return "campagne"
+def assign_communes(communes):
+    """Privilégie la commune contenant le centre de la cellule, puis les
+    polygones qui la recoupent (îles et caps). Ordre stable par code."""
+    central={}; overlap={}
+    for code,outer,holes,_ in sorted(communes,key=lambda row:row[0]):
+        try:
+            poly=h3.LatLngPoly(outer,*holes)
+            center_cells=h3.polygon_to_cells(poly,7)
+        except Exception:
+            continue
+        for c in center_cells: central.setdefault(c,code)
+        try:
+            cells=h3.h3shape_to_cells_experimental(poly,7,contain="overlap")
+        except Exception:
+            cells=center_cells
+        if not cells:
+            cells=[h3.latlng_to_cell(sum(p[0] for p in outer)/len(outer),sum(p[1] for p in outer)/len(outer),7)]
+        for c in cells: overlap.setdefault(c,code)
+    overlap.update(central)
+    return overlap
+
+def cover_catalogue(by_cell,communes,enrichi):
+    """Couvre également les cellules de lieux réels absentes des contours
+    simplifiés, sans inventer de coordonnées ni modifier le catalogue."""
+    missing={}
+    for root,dirs,files in os.walk(enrichi):
+        dirs.sort()
+        if not root.endswith("lieux"): continue
+        for fn in sorted(files):
+            if not fn.endswith(".json"): continue
+            d=json.load(open(os.path.join(root,fn),encoding="utf-8"))
+            for e in (d.get("elements") or []) if isinstance(d,dict) else []:
+                lat,lon=e.get("lat"),e.get("lon")
+                if not isinstance(lat,(int,float)) or not isinstance(lon,(int,float)): continue
+                z=h3.latlng_to_cell(lat,lon,7)
+                if z not in by_cell: missing.setdefault(z,(lat,lon))
+    if not missing: return 0
+    from shapely.geometry import Polygon,Point
+    from shapely.strtree import STRtree
+    geoms=[]; codes=[]
+    for code,outer,holes,_ in sorted(communes,key=lambda row:row[0]):
+        poly=Polygon([(lon,lat) for lat,lon in outer],
+                     [[(lon,lat) for lat,lon in hole] for hole in holes])
+        if not poly.is_empty:
+            geoms.append(poly); codes.append(code)
+    tree=STRtree(geoms)
+    for z,(lat,lon) in missing.items():
+        p=Point(lon,lat)
+        i=tree.nearest(p)
+        if i is not None: by_cell[z]=codes[i]
+    return len(missing)
+
 # ---------- programme ----------
 def main():
     ap=argparse.ArgumentParser()
@@ -144,19 +197,14 @@ def main():
     dens=load_densite(a.densite);log(f"grille de densité : {len(dens)} communes")
     mont=load_montagne(a.montagne);log(f"zone de montagne : {len(mont)} communes")
     sea=load_sea(a.mer);peaks=load_peaks(a.catalogue)
+    by_cell=assign_communes(communes)
+    extra=cover_catalogue(by_cell,communes,a.catalogue)
+    log("cellules de lieux ajoutées hors contours simplifiés :",extra)
     cells={};stats=collections.Counter()
-    for code,outer,holes,_ in communes:
-        # « overlap » : toute zone qui touche la commune, pour que les caps, îlots et phares dont le centre de zone tombe en mer soient couverts
-        try: cs=h3.h3shape_to_cells_experimental(h3.LatLngPoly(outer,*holes),7,contain="overlap")
-        except Exception:
-            try: cs=h3.polygon_to_cells(h3.LatLngPoly(outer,*holes),7)
-            except Exception: cs=[]
-        if not cs: cs=[h3.latlng_to_cell(sum(p[0] for p in outer)/len(outer),sum(p[1] for p in outer)/len(outer),7)]
-        for c in cs:
-            if c in cells: continue
-            lat,lon=h3.cell_to_latlng(c)
-            amb=classify(lat,lon,code,dens,mont,sea(lat,lon),max_peak(peaks,lat,lon))
-            cells[c]=CODES[amb];stats[amb]+=1
+    for c,code in by_cell.items():
+        lat,lon=h3.cell_to_latlng(c)
+        amb=classify(lat,lon,code,dens,mont,sea(lat,lon),max_peak(peaks,lat,lon))
+        cells[c]=CODES[amb];stats[amb]+=1
     tiles=collections.defaultdict(dict)
     for c,v in cells.items(): tiles[h3.cell_to_parent(c,5)][c]=v
     os.makedirs(a.sortie,exist_ok=True)
@@ -173,5 +221,9 @@ def main():
             got=name.get(cells.get(h3.latlng_to_cell(w["lat"],w["lon"],7)),"(hors zone)")
             ok=got in w["attendu"];ko+=not ok
             print(("OK    " if ok else "ÉCART ")+f'{w["lieu"]} : {got} (attendu : {" ou ".join(w["attendu"])})')
+            if not ok:
+                z=h3.latlng_to_cell(w["lat"],w["lon"],7)
+                lat,lon=h3.cell_to_latlng(z); code=by_cell.get(z)
+                print(f"  diagnostic {z}, commune={code}, grille={dens.get(code)}, montagne={mont.get(code)}, sommet max={max_peak(peaks,lat,lon)}m, mer={sea(lat,lon):.2f}km")
         print(f"{len(json.load(open(a.verifier)))-ko} témoins conformes sur {len(json.load(open(a.verifier)))}")
 if __name__=="__main__": main()
