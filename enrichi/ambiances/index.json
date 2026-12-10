@@ -1,0 +1,30 @@
+{
+ "version": "2026-12-10",
+ "res": 7,
+ "tuile_res": 5,
+ "codes": {
+  "montagne": "m",
+  "littoral": "l",
+  "mediterranee": "med",
+  "grande-ville": "v",
+  "village": "b",
+  "campagne": "c"
+ },
+ "zones": 205516,
+ "repartition": {
+  "campagne": 140098,
+  "village": 33598,
+  "montagne": 25438,
+  "grande-ville": 3141,
+  "littoral": 2343,
+  "mediterranee": 898
+ },
+ "regles": "littoral (mer à 2 km), montagne, grande ville, village, campagne — voir scripts/ambiances.py",
+ "sources": [
+  "Etalab contours administratifs (communes)",
+  "INSEE grille communale de densité à 7 niveaux",
+  "Communes en zone de montagne (loi Montagne)",
+  "OpenStreetMap, polygones de mer (osmdata.openstreetmap.de), ODbL",
+  "Catalogue CIMES (altitude des sommets)"
+ ]
+}
