@@ -315,6 +315,23 @@ for e in items:
     if o is not None: dup += 1; fusion(o, e); continue
     keep.append(e); byname[norm(e["n"])].append(e)
     if e.get("wd"): bywd[e["wd"]] = e
+# Cas documenté : les quatre objets OSM de la dune du Pilat représentent un seul site.
+# Ne pas étendre cette exception aux autres sommets ou belvédères.
+if ENRICHI:
+    pilat_ids = {"n3726353536", "n9597543783", "n1785218583", "n5640163321"}
+    pilat = [e for e in keep if e["id"] in pilat_ids and norm(e["n"]) in ("dunedupilat", "ladunedupyla")]
+    principal = next((e for e in pilat if e.get("wd") == "Q501726" and e.get("poly") and e["c"] == "sommet"), None)
+    if principal is not None:
+        aliases = set(principal.get("aliases", []))
+        for e in pilat:
+            if e is principal: continue
+            if d(principal, e) > 4000 or e.get("wd") not in (None, "Q501726"): continue
+            fusion(principal, e)
+            aliases.add(e["id"])
+            keep.remove(e)
+            dup += 1
+        if aliases: principal["aliases"] = sorted(aliases)
+
 # étangs et lacs sans fiche Wikidata : un seul (le plus grand) par secteur H3 de résolution 7 (≈ 5 km²),
 # pour que la Dombes ou la Sologne ne deviennent pas 130 découvertes « étang » ; ceux avec une fiche restent tous
 lacs = collections.defaultdict(list)
