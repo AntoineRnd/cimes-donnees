@@ -1,0 +1,220 @@
+[
+ {
+  "lieu": "Fort de la Bastille, Grenoble",
+  "lat": 45.1985,
+  "lon": 5.7253,
+  "attendu": [
+   "montagne"
+  ]
+ },
+ {
+  "lieu": "Dune du Pilat",
+  "lat": 44.5894,
+  "lon": -1.2133,
+  "attendu": [
+   "littoral"
+  ]
+ },
+ {
+  "lieu": "Arcachon, plage Pereire",
+  "lat": 44.6606,
+  "lon": -1.2101,
+  "attendu": [
+   "littoral"
+  ]
+ },
+ {
+  "lieu": "Église de Bésayes",
+  "lat": 45.028,
+  "lon": 5.139,
+  "attendu": [
+   "campagne",
+   "village"
+  ]
+ },
+ {
+  "lieu": "Château de Chambord",
+  "lat": 47.6161,
+  "lon": 1.5171,
+  "attendu": [
+   "campagne"
+  ]
+ },
+ {
+  "lieu": "Château d'If",
+  "lat": 43.2799,
+  "lon": 5.3253,
+  "attendu": [
+   "mediterranee"
+  ]
+ },
+ {
+  "lieu": "Notre-Dame-de-la-Garde, Marseille",
+  "lat": 43.284,
+  "lon": 5.3712,
+  "attendu": [
+   "mediterranee",
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Tour Eiffel",
+  "lat": 48.8584,
+  "lon": 2.2945,
+  "attendu": [
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Basilique de Fourvière, Lyon (port fluvial à côté)",
+  "lat": 45.7623,
+  "lon": 4.8227,
+  "attendu": [
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Château d'Annecy (lac, pas la mer)",
+  "lat": 45.8986,
+  "lon": 6.1254,
+  "attendu": [
+   "montagne",
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Évian, bord du Léman (lac, pas la mer)",
+  "lat": 46.4016,
+  "lon": 6.5893,
+  "attendu": [
+   "montagne",
+   "village"
+  ]
+ },
+ {
+  "lieu": "Rocamadour (village très touristique)",
+  "lat": 44.7994,
+  "lon": 1.6178,
+  "attendu": [
+   "campagne",
+   "village"
+  ]
+ },
+ {
+  "lieu": "Saint-Émilion (village très touristique)",
+  "lat": 44.8936,
+  "lon": -0.1552,
+  "attendu": [
+   "campagne",
+   "village"
+  ]
+ },
+ {
+  "lieu": "Cathédrale de Quimper",
+  "lat": 47.9958,
+  "lon": -4.1024,
+  "attendu": [
+   "village",
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Voves, Beauce",
+  "lat": 48.2717,
+  "lon": 1.6277,
+  "attendu": [
+   "campagne",
+   "village"
+  ]
+ },
+ {
+  "lieu": "Briançon, cité Vauban",
+  "lat": 44.8986,
+  "lon": 6.6427,
+  "attendu": [
+   "montagne"
+  ]
+ },
+ {
+  "lieu": "Chamonix",
+  "lat": 45.9237,
+  "lon": 6.8694,
+  "attendu": [
+   "montagne"
+  ]
+ },
+ {
+  "lieu": "Mont-Saint-Michel",
+  "lat": 48.6361,
+  "lon": -1.5115,
+  "attendu": [
+   "littoral"
+  ]
+ },
+ {
+  "lieu": "Étretat, falaise d'Aval",
+  "lat": 49.7072,
+  "lon": 0.1975,
+  "attendu": [
+   "littoral"
+  ]
+ },
+ {
+  "lieu": "Cité de Carcassonne (proche de la Méditerranée mais à 50 km)",
+  "lat": 43.2063,
+  "lon": 2.3636,
+  "attendu": [
+   "village",
+   "grande-ville",
+   "campagne"
+  ]
+ },
+ {
+  "lieu": "Bonifacio, Corse",
+  "lat": 41.3874,
+  "lon": 9.1594,
+  "attendu": [
+   "mediterranee"
+  ]
+ },
+ {
+  "lieu": "Puy de Dôme",
+  "lat": 45.7724,
+  "lon": 2.9638,
+  "attendu": [
+   "montagne"
+  ]
+ },
+ {
+  "lieu": "Place de la Bourse, Bordeaux (estuaire de la Gironde, pas la mer)",
+  "lat": 44.8412,
+  "lon": -0.5695,
+  "attendu": [
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Château des ducs de Bretagne, Nantes (estuaire de la Loire)",
+  "lat": 47.2161,
+  "lon": -1.5497,
+  "attendu": [
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Cathédrale de Rouen (Seine)",
+  "lat": 49.4402,
+  "lon": 1.0947,
+  "attendu": [
+   "grande-ville"
+  ]
+ },
+ {
+  "lieu": "Place de Jaude, Clermont-Ferrand (volcans à l'horizon)",
+  "lat": 45.7772,
+  "lon": 3.082,
+  "attendu": [
+   "grande-ville"
+  ]
+ }
+]

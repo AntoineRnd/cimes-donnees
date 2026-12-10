@@ -1,0 +1,85 @@
+name: Ambiances géographiques (indépendant de l'extraction)
+
+# Ne relance PAS l'extraction OpenStreetMap et ne touche pas aux lieux.
+# Écrit uniquement enrichi/ambiances/ sur la branche essai-catalogue-enrichi.
+# Premier lancement sur le push de ce fichier, sans modification de main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - essai-catalogue-enrichi
+    paths:
+      - '.github/workflows/ambiances.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ambiances
+  cancel-in-progress: false
+
+jobs:
+  classer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Garde-fou (branche d'essai uniquement)
+        run: test "${{ github.ref_name }}" = "essai-catalogue-enrichi"
+
+      - uses: actions/checkout@v5
+
+      - name: Outils
+        run: pip install --quiet "h3>=4,<5" shapely pyshp openpyxl
+
+      - name: Tests sur données synthétiques
+        run: python3 scripts/test_ambiances.py
+
+      - name: Téléchargement des sources (jamais enregistrées dans le dépôt)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/src && cd /tmp/src
+          # contours des communes (Etalab) : 2026 si disponible, sinon 2025
+          for Y in 2026 2025; do
+            curl -fsSL -o communes.geojson.gz "https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/$Y/geojson/communes-100m.geojson.gz" && { echo "contours $Y"; break; } || true
+          done
+          test -s communes.geojson.gz
+          # grille communale de densité INSEE (7 niveaux) + population, liste des communes (data.gouv.fr, Licence Ouverte)
+          curl -fsSL -o densite.csv.gz "https://www.data.gouv.fr/api/1/datasets/r/262afe2d-1c35-40da-ace0-a2eb595eaced"
+          # communes en zone de montagne (loi Montagne, COG)
+          curl -fsSL -o montagne.xlsx "https://www.data.gouv.fr/api/1/datasets/r/87bc6d48-f1ed-4924-be55-0142660033de"
+          # mer : polygones d'eau OpenStreetMap simplifiés (océans et mers, pas les lacs), ODbL
+          curl -fsSL -o mer.zip "https://osmdata.openstreetmap.de/download/simplified-water-polygons-split-3857.zip"
+          ls -la
+
+      - name: Contrôle des sources
+        run: |
+          python3 - <<'PY'
+          import sys; sys.path.insert(0, "scripts")
+          import ambiances as A
+          d = A.load_densite("/tmp/src/densite.csv.gz"); m = A.load_montagne("/tmp/src/montagne.xlsx")
+          print("densité :", len(d), "communes ; montagne :", len(m), "communes")
+          assert len(d) > 34000, "grille de densité incomplète"
+          assert 4000 < len(m) < 8000, "liste des communes de montagne inattendue"
+          assert sum(1 for g, _ in d.values() if g) > 34000, "colonne grille_densite vide"
+          PY
+
+      - name: Classification
+        run: |
+          set -o pipefail
+          rm -rf enrichi/ambiances
+          python3 scripts/ambiances.py \
+            --communes /tmp/src/communes.geojson.gz --densite /tmp/src/densite.csv.gz \
+            --montagne /tmp/src/montagne.xlsx --mer /tmp/src/mer.zip \
+            --catalogue enrichi --sortie enrichi/ambiances \
+            --verifier scripts/ambiances-temoins.json | tee /tmp/temoins.txt
+          { echo "## Lieux témoins"; sed 's/^/    /' /tmp/temoins.txt; echo "## Répartition"; sed 's/^/    /' enrichi/ambiances/index.json; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enregistrement (enrichi/ambiances seulement)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add enrichi/ambiances
+          git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
+          git commit -q -m "Ambiances géographiques (classification indépendante)"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 10; done; exit 1
