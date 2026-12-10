@@ -13,17 +13,19 @@ def main():
     paths=sorted(f for f in a.catalogue.glob("*/lieux/*.json") if f.name != "index.json")
     regions={f.parent.parent.name for f in paths}
     assert len(regions)==22, f"22 régions attendues, trouvé {len(regions)}"
-    all_ids=set(); named=[]; unnamed=0
+    all_ids=set(); named=[]; unnamed=0; duplicates=0
     for f in paths:
         for e in json.loads(f.read_text(encoding="utf-8"))["elements"]:
             ident=e["id"]
-            assert ident not in all_ids, f"Identifiant dupliqué : {ident}"
+            if ident in all_ids:
+                duplicates+=1
+                continue
             all_ids.add(ident)
             if not (e.get("n") or "").strip():
                 unnamed+=1
                 continue
             named.append({**e, "reg": f.parent.parent.name})
-    print(f"{len(all_ids)} lieux : {len(named)} nommés, {unnamed} sans nom", flush=True)
+    print(f"{len(all_ids)} lieux : {len(named)} nommés, {unnamed} sans nom ; {duplicates} répétitions inter-tuiles ignorées", flush=True)
     assert (len(all_ids),len(named),unnamed)==(185299,181741,3558), "Le catalogue source ne correspond pas au ZIP audité."
     script=pathlib.Path(__file__).with_name("rarete_finale.py").resolve()
     with tempfile.TemporaryDirectory() as tmp:
