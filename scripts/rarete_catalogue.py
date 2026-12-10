@@ -21,7 +21,7 @@ def main():
                 duplicates+=1
                 continue
             all_ids.add(ident)
-            if not (e.get("n") or "").strip():
+            if e.get("unnamed") or not (e.get("n") or "").strip():
                 unnamed+=1
                 continue
             named.append({**e, "reg": f.parent.parent.name})
