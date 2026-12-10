@@ -1,0 +1,38 @@
+name: Atlas V2 - rareté corrigée (validation exacte)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - essai-catalogue-enrichi
+    paths:
+      - '.github/workflows/rarete-atlas.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rarete-atlas
+  cancel-in-progress: false
+
+jobs:
+  rarete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Garde-fou (branche d'essai uniquement)
+        run: test "${{ github.ref_name }}" = "essai-catalogue-enrichi"
+      - uses: actions/checkout@v5
+      - name: Recalculer et vérifier les affectations du ZIP
+        run: |
+          set -o pipefail
+          python3 scripts/rarete_catalogue.py --catalogue enrichi --sortie enrichi/rarete | tee /tmp/rarete.txt
+          { echo "## Vérification de la rareté"; sed 's/^/    /' /tmp/rarete.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Enregistrement (enrichi/rarete seulement)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add enrichi/rarete/rarete-par-lieu-corrigee.json enrichi/rarete/rarete-nationale-corrigee.json
+          git diff --cached --quiet && { echo "rien de nouveau"; exit 0; }
+          git commit -q -m "Atlas V2 : rareté corrigée vérifiée sur le catalogue national"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 10; done; exit 1
