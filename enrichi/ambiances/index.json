@@ -1,5 +1,5 @@
 {
- "version": "2026-12-10",
+ "version": "2026-12-11",
  "res": 7,
  "tuile_res": 5,
  "codes": {
@@ -12,9 +12,9 @@
  },
  "zones": 115631,
  "repartition": {
-  "campagne": 58822,
-  "village": 26514,
-  "montagne": 24689,
+  "campagne": 60050,
+  "village": 26729,
+  "montagne": 23246,
   "littoral": 2415,
   "grande-ville": 2282,
   "mediterranee": 909
