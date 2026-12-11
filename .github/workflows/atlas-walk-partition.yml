@@ -18,9 +18,10 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {city: paris, region: ile-de-france}
-          - {city: quimper, region: bretagne}
-          - {city: voves, region: centre}
+          - {city: grenoble, region: rhone-alpes}
+          - {city: lyon, region: rhone-alpes}
+          - {city: besayes, region: rhone-alpes}
+          - {city: arcachon, region: aquitaine}
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -70,13 +71,13 @@ jobs:
         with:
           pattern: cw5-*
           path: /tmp/cw5-results
-      - name: Verify and publish three bounded samples for public simulation
+      - name: Verify and publish four second-wave bounded samples for public simulation
         run: |
           python - <<'PY'
           import json, pathlib, hashlib, os, shutil
           root=pathlib.Path('/tmp/cw5-results');dest=pathlib.Path('walk/v5-qualification')/os.environ['GITHUB_RUN_ID']
           reports={}
-          for city in ('paris','quimper','voves'):
+          for city in ('grenoble','lyon','besayes','arcachon'):
               src=root/('cw5-'+city)
               m=json.loads((src/'manifest.json').read_text())
               assert m['schema']==5 and m['report']['city']==city
