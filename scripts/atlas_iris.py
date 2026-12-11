@@ -66,8 +66,10 @@ def main():
     for tile,rr in sorted(by_tile.items()):
         (out/(tile+".json")).write_text(json.dumps({"schema":1,"res":10,"districts":rr},ensure_ascii=False,separators=(",",":")))
     assert len(all_cells)>10000
-    for prefix in ("38185","751","6938","290232"[:5]):
-        assert any(c.startswith(prefix) for c in all_cells),prefix
+    for name,prefix in (("Grenoble","38185"),("Paris","751"),("Lyon","6938"),("Quimper","29232")):
+        count=sum(c.startswith(prefix) for c in all_cells)
+        print(f"Contrôle {name} ({prefix}): {count} quartiers habitat",flush=True)
+        assert count>0, f"{name} ({prefix}): aucun quartier habitat"
     (out/"index.json").write_text(json.dumps({"schema":1,"res":10,"tileRes":5,"districts":len(all_cells),"tiles":sorted(by_tile),"accessVersions":versions,"sources":["IGN-INSEE Contours IRIS (Licence Ouverte)","OpenStreetMap contributors (ODbL)"],"rule":"centre H3 dans un IRIS unique; voies cartographiées, accès non garanti"},ensure_ascii=False))
     print(len(all_cells),"quartiers",len(by_tile),"tuiles")
 if __name__=="__main__":main()
