@@ -13,7 +13,7 @@ Sources (aucune n'est enregistrée dans le dépôt) :
 
 Règles, dans cet ordre :
   1. littoral  : la mer est à moins de 2 km du centre de la zone ; « mediterranee » si cette côte est méditerranéenne ;
-  2. montagne  : commune classée en zone de montagne (totalement), ou partiellement avec un lieu à 1 000 m ou plus à moins de 6 km,
+  2. montagne  : commune classée totalement avec un lieu à 600 m ou plus à moins de 6 km, ou partiellement avec un lieu à 1 000 m ou plus à moins de 6 km,
                  ou un lieu à 1 200 m ou plus à moins de 6 km quelle que soit la commune ;
   3. grande-ville : grille INSEE 1 (grand centre urbain), ou 2 (centre urbain intermédiaire) avec au moins 30 000 habitants ;
   4. village   : grille INSEE 2 à 5 (centres intermédiaires, ceintures urbaines, petites villes, bourgs ruraux) ;
@@ -129,7 +129,7 @@ def is_med(lat,lon):
 def classify(lat,lon,commune,dens,mont,sea_km,peak):
     if sea_km is not None and sea_km<=SEA_KM: return "mediterranee" if is_med(lat,lon) else "littoral"
     m=mont.get(commune)
-    if m=="T" or (m=="P" and peak>=1000) or peak>=1200: return "montagne"
+    if (m=="T" and peak>=600) or (m=="P" and peak>=1000) or peak>=1200: return "montagne"
     g,pop=dens.get(commune,(None,0))
     if g==1 or (g==2 and pop>=30000): return "grande-ville"
     if g in (2,3,4,5): return "village"

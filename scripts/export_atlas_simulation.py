@@ -6,10 +6,10 @@ OUT.mkdir(exist_ok=True)
 def load(p):return json.loads(p.read_text(encoding="utf-8"))
 def write(p,x):p.write_text(json.dumps(x,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
 idx=load(ROOT/"atlas-iris/index.json")
-cities={"Grenoble":{},"Paris":{}}
+cities={"Grenoble":{},"Paris":{},"Quimper":{}}
 for tile in idx["tiles"]:
     for code,r in load(ROOT/"atlas-iris"/(tile+".json"))["districts"].items():
-        city="Grenoble" if code.startswith("38185") else "Paris" if code[:3]=="751" and code[:5] in {f"751{i:02}" for i in range(1,21)} else None
+        city="Quimper" if code.startswith("29232") else "Grenoble" if code.startswith("38185") else "Paris" if code[:3]=="751" and code[:5] in {f"751{i:02}" for i in range(1,21)} else None
         if not city:continue
         assert r["total"]==len(set(r["cells"])) and r["total"]>0
         assert all(h3.get_resolution(c)==10 for c in r["cells"])
@@ -39,7 +39,7 @@ for city,records in cities.items():
     for code,r in records.items():
         assert not allcells.intersection(r["cells"])
         allcells.update(r["cells"])
-    region="rhone-alpes" if city=="Grenoble" else "ile-de-france"
+    region={"Grenoble":"rhone-alpes","Paris":"ile-de-france","Quimper":"bretagne"}[city]
     access_root=pathlib.Path("data")/region/"acces/10"
     tiles={h3.cell_to_parent(c,5) for c in allcells}
     mask=set()
@@ -67,6 +67,6 @@ Moteur CIMES : H3 r10 ; chaque segment est subdivisé en ceil(distance/20 m) int
 Ambiance majoritaire des cellules accessibles à titre indicatif, non règle définitive du moteur.
 Sources : IGN-INSEE Contours IRIS (Licence Ouverte), © contributeurs OpenStreetMap ODbL https://www.openstreetmap.org/copyright ; classification CIMES. Instantané des accès 27 novembre 2026.
 """,encoding="utf-8")
-with zipfile.ZipFile("/tmp/CIMES-simulation-quartiers-Grenoble-Paris.zip","w",zipfile.ZIP_DEFLATED) as z:
+with zipfile.ZipFile("/tmp/CIMES-simulation-quartiers-Grenoble-Paris-Quimper.zip","w",zipfile.ZIP_DEFLATED) as z:
     for p in sorted(OUT.iterdir()):z.write(p,p.name)
 print("AUDIT",sum(r["ok"] for r in audit),"/",len(audit),flush=True)

@@ -15,6 +15,6 @@ jobs:
       - run: python scripts/export_atlas_simulation.py
       - uses: actions/upload-artifact@v4
         with:
-          name: CIMES-simulation-quartiers-Grenoble-Paris
+          name: CIMES-simulation-quartiers-Grenoble-Paris-Quimper
           path: /tmp/cimes-simulation/
           if-no-files-found: error
