@@ -1,6 +1,12 @@
-name: Atlas CW5 metropolitan snapshot preflight
+name: Atlas CW5 metropolitan snapshot staging
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Preflight or bounded first production lot
+        type: choice
+        options: [batch, preflight]
+        default: batch
   push:
     branches: [feature/atlas-walk-network]
     paths: ['scripts/atlas_walk_cw5_metropole.py','.github/workflows/atlas-walk-cw5-metropole.yml']
@@ -17,6 +23,8 @@ jobs:
       OSM_SNAPSHOT: france-261201.osm.pbf
       CATALOGUE_SHA: c5fe684ba97e2607b8fba6da49b236f182834879
       PYTHONUNBUFFERED: '1'
+      MODE: ${{ inputs.mode || 'batch' }}
+      SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,12 +57,16 @@ jobs:
           md5sum -c "$OSM_SNAPSHOT.md5"
           sha256sum "$OSM_SNAPSHOT" | tee /tmp/cw5-national/source.sha256
           osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-national/source-info.txt
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          if [ "$MODE" = preflight ]; then
           # The pair and both independently built packs use this exact source.
           # Crop with a larger margin than the builder's internal halo.
           osmium extract -b 5.42,44.92,6.08,45.33 -s complete_ways "$OSM_SNAPSHOT" -o pair.osm.pbf --overwrite
           sha256sum pair.osm.pbf > /tmp/cw5-national/crop.sha256
           rm "$OSM_SNAPSHOT"
+          fi
       - name: Rebuild adjacent packs together and independently
+        if: env.MODE == 'preflight'
         run: |
           set -euo pipefail
           python scripts/atlas_walk_cw5_metropole.py \
@@ -65,10 +77,21 @@ jobs:
             --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" \
             --catalogue-commit "$CATALOGUE_SHA" \
             --out /tmp/cw5-national
+      - name: Stage bounded national lots from the identical pinned snapshot
+        if: env.MODE == 'batch'
+        run: |
+          set -euo pipefail
+          python -c 'import json; assert json.load(open("/tmp/cw5-national/inventory.json"))["pack_count"]==1594'
+          for lot in paris corse; do
+            if [ "$lot" = paris ]; then packs="s195_8 s195_9 s196_8 s196_9"; else packs="s168_36 s169_36"; fi
+            python scripts/atlas_walk_cw5_metropole.py --mode batch --boundary /tmp/cw5-src/france.geojson --source /tmp/cw5-src/$OSM_SNAPSHOT --source-sha256 "$SOURCE_SHA" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --catalogue-commit "$CATALOGUE_SHA" --out "/tmp/cw5-national/$lot" --packs $packs
+          done
+          python scripts/atlas_walk_cw5_stage_release.py --inventory /tmp/cw5-national/inventory.json --manifest /tmp/cw5-national/paris/batch/manifest.json /tmp/cw5-national/corse/batch/manifest.json --out /tmp/cw5-national/release
+          python -c 'import json; r=json.load(open("/tmp/cw5-national/release/report.json")); assert r["pack_count"]==6 and r["status"]=="staged-not-live" and r["stored_bytes"]<200000000'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: CW5-metropolitan-preflight
+          name: CW5-metropolitan-staging
           path: |
             /tmp/cw5-national/inventory.json
             /tmp/cw5-national/preflight.json
@@ -76,6 +99,9 @@ jobs:
             /tmp/cw5-national/source-info.txt
             /tmp/cw5-national/together/
             /tmp/cw5-national/isolated/*/manifest.json
+            /tmp/cw5-national/*/batch/manifest.json
+            /tmp/cw5-national/*/batch/report.json
+            /tmp/cw5-national/release/
           retention-days: 7
           if-no-files-found: warn
           compression-level: 0
