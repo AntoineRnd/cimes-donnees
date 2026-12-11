@@ -12,7 +12,7 @@ Sources (aucune n'est enregistrée dans le dépôt) :
   - altitude des lieux du catalogue CIMES (sommets, cols, sites) (dossier « enrichi »).
 
 Règles, dans cet ordre :
-  1. littoral  : la mer est à moins de 2 km du centre de la zone ; « mediterranee » si cette côte est méditerranéenne ;
+  1. littoral  : la mer est à moins de 2 km et couvre au moins 10 % du disque de 3 km autour du centre de la zone ; « mediterranee » si cette côte est méditerranéenne ;
   2. montagne  : commune classée totalement avec un lieu à 600 m ou plus à moins de 6 km, ou partiellement avec un lieu à 1 000 m ou plus à moins de 6 km,
                  ou un lieu à 1 200 m ou plus à moins de 6 km quelle que soit la commune ;
   3. grande-ville : grille INSEE 1 (grand centre urbain), ou 2 (centre urbain intermédiaire) avec au moins 30 000 habitants ;
@@ -101,10 +101,23 @@ def load_sea(path):
     tree=STRtree(geoms);log(f"mer : {len(geoms)} polygones autour de la France")
     def dist(lat,lon):
         p=Point(lon,lat);i=tree.nearest(p);g=geoms[i]
-        if g.contains(p): return 0.0
-        q=nearest_points(g,p)[0]
-        return dist_km(lat,lon,q.y,q.x)
+        if g.contains(p): d=0.0
+        else:
+            q=nearest_points(g,p)[0]
+            d=dist_km(lat,lon,q.y,q.x)
+        if d<=SEA_KM and sea_share(lat,lon,geoms,tree)<0.10: return None
+        return d
     return dist
+
+def sea_share(lat,lon,geoms,tree):
+    """Mer ouverte: proportion du disque local de 3 km, sans double comptage."""
+    from shapely.geometry import Point
+    from shapely import affinity
+    from shapely.ops import unary_union
+    disk=affinity.scale(Point(lon,lat).buffer(1,32),3/(111.32*math.cos(math.radians(lat))),3/110.54,origin=(lon,lat))
+    pieces=[geoms[int(i)].intersection(disk) for i in tree.query(disk)]
+    return unary_union(pieces).area/disk.area if pieces else 0.0
+
 def load_peaks(enrichi):
     """Lieux du catalogue dont l'altitude est connue (sommets, cols, sites) → liste (lat, lon, ele) et index par cellule H3 res 5."""
     idx=collections.defaultdict(list)

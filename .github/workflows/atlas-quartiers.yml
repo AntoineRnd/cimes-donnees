@@ -1,0 +1,26 @@
+name: Atlas regroupement quartiers
+on:
+  workflow_dispatch:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['scripts/atlas_quartiers.py','.github/workflows/atlas-quartiers.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ github.ref_name }}" = "essai-catalogue-enrichi"
+      - uses: actions/checkout@v5
+      - run: pip install 'h3>=4.2,<5'
+      - run: |
+          rm -rf enrichi/atlas-quartiers
+          python scripts/atlas_quartiers.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add enrichi/atlas-quartiers
+          git diff --cached --quiet && exit 0
+          git commit -m "Atlas: grouped named neighbourhood masks"
+          git pull --rebase
+          git push

@@ -77,3 +77,12 @@ eq(all(h3.get_resolution(f[:-5])==5 for f in tuiles),True,"fichiers nommés par 
 cell=json.load(open(f"{T}/out/"+tuiles[0]))
 eq(cell["res"],7,"résolution des zones");eq(all(h3.get_resolution(c)==7 for c in cell["cells"]),True,"cellules res 7")
 print(f"{ok} vérifications réussies")
+
+from shapely.geometry import box
+from shapely.strtree import STRtree
+estuary=[box(-.1,-.0005,.1,.0005)]
+coast=[box(-.1,-.1,0,.1)]
+assert A.sea_share(0,0,estuary,STRtree(estuary))<.10
+assert A.sea_share(0,.017,coast,STRtree(coast))>=.10
+assert A.sea_share(0,.04,coast,STRtree(coast))==0
+print("Mer ouverte: estuaire exclu, côte conservée")
