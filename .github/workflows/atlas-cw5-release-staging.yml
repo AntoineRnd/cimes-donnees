@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/atlas-walk-network]
-    paths: ['scripts/atlas_walk_cw5_batch_plan.py','scripts/atlas_walk_cw5_stage_release.py','scripts/test_atlas_walk_cw5_stage_release.py','.github/workflows/atlas-cw5-release-staging.yml']
+    paths: ['scripts/atlas_walk_cw5_batch_plan.py','scripts/atlas_walk_cw5_fast_stage.py','scripts/test_atlas_walk_cw5_fast_stage.py','scripts/atlas_walk_cw5_stage_release.py','scripts/test_atlas_walk_cw5_stage_release.py','.github/workflows/atlas-cw5-release-staging.yml']
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,13 @@ jobs:
           sparse-checkout: scripts
       - run: python3 scripts/test_atlas_walk_cw5_stage_release.py
       - run: python3 scripts/atlas_walk_cw5_batch_plan.py --selftest
+      - name: Compare original and optimized pack bytes on a border fixture
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
+          python scripts/test_atlas_walk_cw5_fast_stage.py
       - name: Plan real national inventory (no PBF download)
         run: |
           set -euo pipefail
