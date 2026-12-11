@@ -1,0 +1,38 @@
+name: Atlas pedestrian graph - Grenoble pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths: ['scripts/atlas_walk_graph.py', '.github/workflows/atlas-walk-pilot.yml']
+permissions:
+  contents: write
+concurrency:
+  group: atlas-walk-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5'
+          python scripts/atlas_walk_graph.py --selftest
+      - name: Fetch public OSM snapshot and cut Grenoble pilot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/region.osm.pbf https://download.geofabrik.de/europe/france/rhone-alpes-latest.osm.pbf || curl -fL --retry 3 -o /tmp/region.osm.pbf https://download.geofabrik.de/europe/france/rhone-alpes/rhone-alpes-latest.osm.pbf
+          osmium extract -b 5.38,44.94,6.04,45.46 -s complete_ways /tmp/region.osm.pbf -o /tmp/pilot.osm.pbf --overwrite
+          python scripts/atlas_walk_graph.py --source /tmp/pilot.osm.pbf --out walk/v1 --bounds 44.95 5.39 45.45 6.03 --version "pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          du -sh walk/v1
+          test "$(du -sm walk/v1 | cut -f1)" -lt 250
+      - name: Publish only to pilot branch
+        if: github.ref == 'refs/heads/feature/atlas-walk-network'
+        run: |
+          git config user.name cimes-bot
+          git config user.email cimes-bot@users.noreply.github.com
+          git add walk/v1
+          git commit -m "Publish public Grenoble pedestrian graph pilot"
+          git push
