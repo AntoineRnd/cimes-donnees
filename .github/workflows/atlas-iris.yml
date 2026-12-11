@@ -1,0 +1,34 @@
+name: Atlas quartiers IRIS
+on:
+  workflow_dispatch:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['.github/workflows/atlas-iris.yml','scripts/atlas_iris.py','scripts/download_iris.py','scripts/test_atlas_iris.py']
+permissions:
+  contents: write
+concurrency:
+  group: atlas-iris
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - run: test "${{ github.ref_name }}" = "essai-catalogue-enrichi"
+      - uses: actions/checkout@v5
+      - run: pip install 'h3>=4.2,<5' 'shapely>=2,<3' requests numpy
+      - run: python scripts/test_atlas_iris.py
+      - run: python scripts/download_iris.py
+      - run: |
+          rm -rf enrichi/atlas-iris
+          python scripts/atlas_iris.py --iris /tmp/iris.json --out enrichi/atlas-iris
+          du -sh enrichi/atlas-iris
+      - name: Publish only IRIS
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add enrichi/atlas-iris
+          git diff --cached --quiet && exit 0
+          git commit -m "Atlas: IRIS walkable cells"
+          git pull --rebase
+          git push
