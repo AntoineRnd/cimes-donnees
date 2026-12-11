@@ -14,7 +14,7 @@ def districts(features):
         name=p.get("nom_iris") or p.get("nomiris")
         typ=str(p.get("typ_iris") or p.get("type_iris") or "").upper()
         if not re.fullmatch(r"(?:[0-9]{5}|2[AB][0-9]{3})[0-9]{4}",code) or code.startswith(("97","98")):continue
-        if typ not in ("H","A","D") or code.endswith("0000") or not name:continue
+        if typ != "H" or code.endswith("0000") or not name:continue
         g=make_valid(shape(f["geometry"]))
         if not g.is_empty:
             if code in rows:raise ValueError("duplicate IRIS "+code)

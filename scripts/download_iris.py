@@ -7,7 +7,7 @@ root=ET.fromstring(get(request="GetCapabilities").content)
 layers=[n.text for n in root.findall(".//{*}FeatureType/{*}Name")]
 candidates=[x for x in layers if x and "iris" in x.lower() and not any(s in x.lower() for s in ("statisticalunits.iris.pe","iris_ge","iris.ge","iris-pe","iris_pe","iris.ge."))]
 print("IRIS layers:",candidates,flush=True)
-layer=next((x for x in candidates if x.lower()=="statisticalunits.iris"),None)
+layer=next((x for x in candidates if x.lower()=="statisticalunits.iris:contours_iris"),None)
 if not layer:raise RuntimeError("Official layer not confirmed; inspect capabilities")
 hits=ET.fromstring(get(request="GetFeature",typeNames=layer,resultType="hits").content)
 total=int(hits.attrib["numberMatched"]);assert total>30000
