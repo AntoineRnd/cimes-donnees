@@ -1,4 +1,5 @@
-# Variant of the validated corridor reducer; only change is explicit boundary anchors.\n"""Exact weighted corridor contraction. Preserve intersections and directed edges.
+# Variant of the validated corridor reducer; only change is explicit boundary anchors.
+"""Exact weighted corridor contraction. Preserve intersections and directed edges.
 Only degree-two bidirectional chains are contracted, with a maximum target
 anchor spacing of 250m. All weights are sums of original edge weights.
 Used for offline benchmark, not navigation or a public dataset.
