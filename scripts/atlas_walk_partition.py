@@ -1,0 +1,204 @@
+"""CW5 non-overlapping geographic packs — qualification, NOT live iPhone format.
+
+A pack owns each raw segment, compressed link, place attachment and H3 cell once.
+Global identity is the OSM node ID from a single source snapshot.
+Local extraction halo is temporary only; nothing is published twice.
+"""
+import argparse, collections, gzip, hashlib, json, math, os, pathlib, struct, subprocess, tempfile
+import h3
+import atlas_walk_graph as graph
+import atlas_walk_publish as cw4
+from atlas_walk_partition_corridors import reduce_corridors
+from atlas_walk_components import metres
+from atlas_walk_corridor_audit import adjacencies, dijkstra, varint
+from atlas_walk_national import BENCHMARKS, stage_catalogue
+
+STEP=.25
+RADIUS=12000
+HALO=2300
+SNAP_FACTOR=100
+def key(p):
+    return tuple(math.floor(v/STEP) for v in p)
+def name(k):
+    return f"s{k[0]}_{k[1]}"
+def bounds(k):
+    return [k[0]*STEP,k[1]*STEP,(k[0]+1)*STEP,(k[1]+1)*STEP]
+def request_keys(center,radius):
+    lat,lon=center
+    dy=radius/110540;dx=radius/(111000*math.cos(math.radians(lat)))
+    a,b=key((lat-dy,lon-dx)),key((lat+dy,lon+dx))
+    return {(y,x) for y in range(a[0],b[0]+1) for x in range(a[1],b[1]+1)}
+def edge_owner(p,q):
+    return min(key(p),key(q))
+def near_boundary(p,q):
+    if key(p)!=key(q):return True
+    s,w,n,e=bounds(key(p))
+    # A place (60m) or camp (100m) in the adjacent cell may snap here.
+    # Make both endpoints stable anchors if this segment's bbox approaches a border.
+    dy=120/110540
+    dx=120/(111000*math.cos(math.radians(max(abs(s),abs(n)))))
+    return min(p[0],q[0])-s<=dy or n-max(p[0],q[0])<=dy or min(p[1],q[1])-w<=dx or e-max(p[1],q[1])<=dx
+def partition(nodes,edges):
+    intern=collections.defaultdict(dict);cross=collections.defaultdict(dict)
+    grouped_nodes=collections.defaultdict(dict);forced=collections.defaultdict(set)
+    raw=collections.defaultdict(list)
+    for (a,b,d),w in edges.items():
+        p,q=nodes[a],nodes[b];u,v=key(p),key(q)
+        grouped_nodes[u][a]=p;grouped_nodes[v][b]=q
+        raw[min(u,v)].append((a,b,d,w))
+        if near_boundary(p,q):forced[u].add(a);forced[v].add(b)
+        if u==v:intern[u][a,b,d]=w
+        else:cross[min(u,v)][a,b,d]=w
+    owner={};inner={};packed={}
+    for k,ns in grouped_nodes.items():
+        anchors,links,ow,dist=reduce_corridors(ns,intern.get(k,{}),forced=forced[k])
+        assert all(ow[a]==a and dist[a]==0 for a in forced[k])
+        owner.update(ow);inner.update(dist)
+        packed[k]={**links,**cross.get(k,{})}
+        assert all(edge_owner(nodes[a],nodes[b])==k for a,b,d in packed[k])
+    assert len(owner)==len(nodes)
+    assert sum(map(len,raw.values()))==len(edges)
+    return packed,raw,owner,inner
+def gzip_json(v):
+    return gzip.compress(json.dumps(v,separators=(",",":"),ensure_ascii=False).encode(),compresslevel=9,mtime=0)
+def links_bytes(rows):
+    # CW5 retains CW4 delta encoding but uses globally stable OSM IDs (safe JS integers).
+    # Current CW4 client deliberately cannot decode CW5.
+    r=sorted((a,b,d,w) for (a,b,d),w in rows.items())
+    assert all(0<a<b<2**53 and d in (-1,0,1) and 0<w<=100000 for a,b,d,w in r)
+    data=bytearray(b"CW5");data+=varint(len(r));prev=0
+    for a,b,d,w in r:
+        data+=varint(a-prev)+varint(b-a)+varint(3*w+d+1);prev=a
+    assert cw4.unpack_links(b"CW4"+data[3:])==r
+    return gzip.compress(data,compresslevel=9,mtime=0)
+def write_pack(path,k,blocks):
+    parts=[];index={};off=0
+    for label,(payload,count) in sorted(blocks.items()):
+        index[label]={"offset":off,"bytes":len(payload),"count":count,
+                      "sha256":hashlib.sha256(payload).hexdigest()}
+        parts.append(payload);off+=len(payload)
+    head=json.dumps({"schema":5,"id":name(k),"bounds":bounds(k),"blocks":index},separators=(",",":")).encode()
+    with path.open("wb") as f:
+        f.write(b"CWP5"+struct.pack("<I",len(head))+head)
+        for p in parts:f.write(p)
+    assert path.stat().st_size==8+len(head)+off
+    return {"file":path.name,"bounds":bounds(k),"bytes":path.stat().st_size,"header_bytes":8+len(head),
+            "sha256":hashlib.file_digest(path.open("rb"),"sha256").hexdigest(),"blocks":index}
+def selftest():
+    graph.selftest()
+    for c in [(48.8566,2.3522),(47.996,-4.102),(48.2713,1.6256)]:
+        assert key(c) in request_keys(c,RADIUS+150)
+    # A real shared node on a grid crossing, one directed continuation, and
+    # a geometrically close but topologically disconnected path.
+    ns={1:(48,1.249),2:(48,1.2499),3:(48,1.2501),4:(48,1.251),5:(48,1.252),
+        6:(48.00001,1.2499),7:(48.00001,1.2501)}
+    ed={(1,2,0):50,(2,3,0):14,(3,4,0):50,(4,5,1):50,(6,7,0):14}
+    p,raw,own,inner=partition(ns,ed)
+    merged={}
+    for k,rows in p.items():
+        assert not merged.keys()&rows.keys()
+        merged.update(rows)
+        links_bytes(rows)
+    assert own[2]==2 and own[3]==3
+    d=dijkstra(adjacencies(merged),[(own[1],inner[1])],12000)
+    assert d[5]==164 and 6 not in d and 7 not in d
+    assert 1 not in dijkstra(adjacencies(merged),[(5,0)],12000)
+    assert len({x[:3] for rows in raw.values() for x in rows})==len(ed)
+    print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
+def build(source,output,city):
+    _,center=BENCHMARKS[city]
+    keys=request_keys(center,RADIUS+150)
+    s=min(bounds(k)[0] for k in keys);w=min(bounds(k)[1] for k in keys)
+    n=max(bounds(k)[2] for k in keys);e=max(bounds(k)[3] for k in keys)
+    dy=HALO/110540;dx=HALO/(111000*math.cos(math.radians(n+dy)))
+    box=[s-dy,w-dx,n+dy,e+dx]
+    output.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cimes-cw5-") as tmp:
+        work=pathlib.Path(tmp);cut=work/"extract.pbf"
+        subprocess.run(["osmium","extract","-b",f"{box[1]-.02},{box[0]-.02},{box[3]+.02},{box[2]+.02}","-s","complete_ways",str(source),"-o",str(cut),"--overwrite"],check=True)
+        graph.build(cut,work/"raw",box,"cw5-"+city);cut.unlink()
+        index=json.loads((work/"raw/index.json").read_text())
+        nodes={};edges={}
+        for t in index["tiles"]:
+            file=work/"raw"/index["version"]/(t+".json")
+            for a,b,y,x,z,u,d in json.loads(file.read_text())["edges"]:
+                p,q=(y,x),(z,u)
+                assert nodes.setdefault(a,p)==p and nodes.setdefault(b,q)==q
+                if a>b:a,b=b,a;d=-d
+                edges[a,b,d]=metres(p,q)
+            file.unlink()
+        print("Unique raw graph:",len(nodes),"nodes",len(edges),"edges",flush=True)
+        packed,raw,owner,inner=partition(nodes,edges)
+        # One owner per catalogue place. Temporary raw halo enables cross-border snaps.
+        # All near-border raw endpoints are forced, even when the neighbour is partial.
+        stage_catalogue(work,[s,w,n,e])
+        catalogue=json.loads((work/"data/rhone-alpes/lieux/all-regions.json").read_text())["elements"]
+        fine=collections.defaultdict(list)
+        for a,b,d in edges:
+            for k in cw4.tiles(nodes[a],nodes[b],200):fine[k].append((a,b,d,edges[a,b,d]))
+        place_rows=collections.defaultdict(list);unknown=0
+        for p in catalogue:
+            pos=(p["lat"],p["lon"]);k=key(pos)
+            if k not in keys:continue
+            local=set()
+            for f in cw4.area(pos,60,200):local.update(fine.get(f,()))
+            hit,ties=cw4.snap(pos,local,nodes,60)
+            if not hit or ties:unknown+=1;continue
+            for node in hit[1:3]:
+                if key(nodes[node])!=k:assert owner[node]==node and inner[node]==0
+            attach={}
+            for a,cost in cw4.endpoints(hit,False):
+                anchor=owner[a];cost=math.ceil(cost+inner[a])
+                attach[anchor]=min(cost,attach.get(anchor,cost))
+            place_rows[k].append([p["id"],round(pos[0]*1e6),round(pos[1]*1e6),sorted(attach.items())])
+        del fine,catalogue
+        masks=collections.defaultdict(set)
+        for a,b,d in edges:
+            p,q=nodes[a],nodes[b];steps=max(1,math.ceil(edges[a,b,d]/12))
+            for i in range(steps+1):
+                t=i/steps;cell=h3.latlng_to_cell(p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,10)
+                k=key(h3.cell_to_latlng(cell))
+                if k in keys:masks[k].add(cell)
+        manifests={};snap_query=set(cw4.area(center,1150,SNAP_FACTOR))
+        for k in sorted(keys):
+            blocks={"links":(links_bytes(packed.get(k,{})),len(packed.get(k,{}))),
+                    "places":(gzip_json(sorted(place_rows[k])),len(place_rows[k])),
+                    "access":(gzip_json(sorted(masks[k])),len(masks[k]))}
+            snaps=collections.defaultdict(list)
+            for a,b,d,weight in raw.get(k,()):
+                p,q=nodes[a],nodes[b];mid=((p[0]+q[0])/2,(p[1]+q[1])/2)
+                y,x=cw4.tile(mid,SNAP_FACTOR)
+                snaps[f"snap_{y}_{x}"].append([a,b,*[round(v*1e6) for v in p],*[round(v*1e6) for v in q],d,weight,owner[a],inner[a],owner[b],inner[b]])
+            for lab,rows in snaps.items():blocks[lab]=(gzip_json(sorted(rows)),len(rows))
+            path=output/(name(k)+".cwp")
+            manifests[name(k)]=write_pack(path,k,blocks)
+        full=sum(x["bytes"] for x in manifests.values())
+        headers=sum(x["header_bytes"] for x in manifests.values())
+        verification=headers;links_count=0;snap_count=0
+        for m in manifests.values():
+            for lab,row in m["blocks"].items():
+                if lab=="links":links_count+=row["count"]
+                if lab in ("links","places") or (lab.startswith("snap_") and tuple(map(int,lab.split("_")[1:])) in snap_query):
+                    verification+=row["bytes"]
+                    if lab.startswith("snap_"):snap_count+=row["count"]
+        access_names={name(k) for k in request_keys(center,5150)}
+        mask_bytes=sum(m["header_bytes"]+m["blocks"]["access"]["bytes"] for k,m in manifests.items() if k in access_names)
+        report={"schema":5,"city":city,"center":center,"radius_m":RADIUS,
+                "ownership_grid_degrees":STEP,"pack_count":len(keys),"whole_pack_download_bytes":full,
+                "selective_verification_bytes":verification,"selective_5km_mask_bytes":mask_bytes,
+                "headers_bytes":headers,"links":links_count,"snap_rows_requested":snap_count,
+                "unattached_places":unknown,"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
+                "source_scope":"regional benchmark; regional border coverage not certified",
+                "status":"qualification-only; not live client compatible"}
+        (output/"report.json").write_text(json.dumps(report,indent=2))
+        (output/"manifest.json").write_text(json.dumps({"schema":5,"report":report,"packs":manifests},separators=(",",":")))
+        print(json.dumps(report,indent=2),flush=True)
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--selftest",action="store_true");p.add_argument("--city",choices=["paris","quimper","voves"])
+    p.add_argument("--source",type=pathlib.Path);p.add_argument("--out",type=pathlib.Path)
+    a=p.parse_args()
+    if a.selftest:selftest();return
+    if not a.city or not a.source or not a.out:p.error("city, source, out required")
+    build(a.source,a.out,a.city)
+if __name__=="__main__":main()

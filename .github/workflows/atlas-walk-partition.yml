@@ -1,0 +1,91 @@
+name: Atlas pedestrian graph - non-overlapping CW5 qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths: ['scripts/atlas_walk_partition.py', 'scripts/atlas_walk_partition_corridors.py', '.github/workflows/atlas-walk-partition.yml']
+permissions:
+  contents: read
+concurrency:
+  group: atlas-walk-cw5-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {city: paris, region: ile-de-france}
+          - {city: quimper, region: bretagne}
+          - {city: voves, region: centre}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5'
+          python scripts/atlas_walk_partition.py --selftest
+      - name: Fetch regional input (qualification, not complete national snapshot)
+        env:
+          REGION: ${{ matrix.region }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}-latest.osm.pbf" || curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}/${REGION}-latest.osm.pbf"
+      - name: Build unique packs and measure 12 km load
+        env:
+          CITY: ${{ matrix.city }}
+        run: python scripts/atlas_walk_partition.py --city "$CITY" --source /tmp/region.osm.pbf --out /tmp/cw5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-${{ matrix.city }}
+          path: /tmp/cw5/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+  publish-qualification:
+    needs: qualify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/atlas-walk-network
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cw5-*
+          path: /tmp/cw5-results
+      - name: Verify and publish three bounded samples for public simulation
+        run: |
+          python - <<'PY'
+          import json, pathlib, hashlib, os, shutil
+          root=pathlib.Path('/tmp/cw5-results');dest=pathlib.Path('walk/v5-qualification')/os.environ['GITHUB_RUN_ID']
+          reports={}
+          for city in ('paris','quimper','voves'):
+              src=root/('cw5-'+city)
+              m=json.loads((src/'manifest.json').read_text())
+              assert m['schema']==5 and m['report']['city']==city
+              for row in m['packs'].values():
+                  file=src/row['file']
+                  assert file.stat().st_size==row['bytes'] and file.stat().st_size<20_000_000
+                  assert hashlib.sha256(file.read_bytes()).hexdigest()==row['sha256']
+              reports[city]=m['report']
+          # Hard cap: no large unqualified national dataset pushed into Git.
+          assert sum(x['whole_pack_download_bytes'] for x in reports.values())<120_000_000
+          for city in reports:shutil.copytree(root/('cw5-'+city),dest/city)
+          (dest/'index.json').write_text(json.dumps({'status':'qualification-only','reports':reports},indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('# CW5 non-overlap samples\n|City|Packs|Whole packs bytes|Selective verification bytes|5 km mask bytes|\n|---|---:|---:|---:|---:|\n')
+              for k,v in reports.items():f.write(f"|{k}|{v['pack_count']}|{v['whole_pack_download_bytes']}|{v['selective_verification_bytes']}|{v['selective_5km_mask_bytes']}|\n")
+              f.write('\nNot production regional coverage; no app configuration change.\n')
+          PY
+          git config user.name cimes-bot
+          git config user.email cimes-bot@users.noreply.github.com
+          git add "walk/v5-qualification/${GITHUB_RUN_ID}"
+          git commit -m "Publish bounded non-overlap CW5 qualification packs (not region coverage)"
+          git pull --rebase origin feature/atlas-walk-network
+          git push origin HEAD:feature/atlas-walk-network
