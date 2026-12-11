@@ -1,0 +1,20 @@
+name: Atlas export simulation quartiers
+on:
+  workflow_dispatch:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['scripts/export_atlas_simulation.py','.github/workflows/atlas-simulation-export.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install 'h3>=4.2,<5'
+      - run: python scripts/export_atlas_simulation.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-simulation-quartiers-Grenoble-Paris
+          path: /tmp/cimes-simulation/
+          if-no-files-found: error
