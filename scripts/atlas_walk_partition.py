@@ -195,7 +195,7 @@ def build(source,output,city):
         print(json.dumps(report,indent=2),flush=True)
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--selftest",action="store_true");p.add_argument("--city",choices=["paris","quimper","voves"])
+    p.add_argument("--selftest",action="store_true");p.add_argument("--city",choices=sorted(BENCHMARKS))
     p.add_argument("--source",type=pathlib.Path);p.add_argument("--out",type=pathlib.Path)
     a=p.parse_args()
     if a.selftest:selftest();return
