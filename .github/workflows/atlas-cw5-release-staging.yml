@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/atlas-walk-network]
-    paths: ['scripts/atlas_walk_cw5_stage_release.py','scripts/test_atlas_walk_cw5_stage_release.py','.github/workflows/atlas-cw5-release-staging.yml']
+    paths: ['scripts/atlas_walk_cw5_batch_plan.py','scripts/atlas_walk_cw5_stage_release.py','scripts/test_atlas_walk_cw5_stage_release.py','.github/workflows/atlas-cw5-release-staging.yml']
 permissions:
   contents: read
 jobs:
@@ -14,3 +14,4 @@ jobs:
         with:
           sparse-checkout: scripts
       - run: python3 scripts/test_atlas_walk_cw5_stage_release.py
+      - run: python3 scripts/atlas_walk_cw5_batch_plan.py --selftest
