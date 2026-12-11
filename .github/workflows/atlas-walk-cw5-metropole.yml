@@ -1,0 +1,81 @@
+name: Atlas CW5 metropolitan snapshot preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths: ['scripts/atlas_walk_cw5_metropole.py','.github/workflows/atlas-walk-cw5-metropole.yml']
+permissions:
+  contents: read
+concurrency:
+  group: atlas-cw5-metropolitan-preflight
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OSM_SNAPSHOT: france-261201.osm.pbf
+      CATALOGUE_SHA: c5fe684ba97e2607b8fba6da49b236f182834879
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+      - name: Install graph tooling and verify inventory
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
+          python scripts/atlas_walk_partition.py --selftest
+          mkdir -p /tmp/cw5-src /tmp/cw5-national
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 -o /tmp/cw5-src/france.geojson https://download.geofabrik.de/europe/france/france.geojson
+          python scripts/atlas_walk_cw5_metropole.py --boundary /tmp/cw5-src/france.geojson --out /tmp/cw5-national --mode inventory
+          df -h /tmp
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 8000000
+      - name: Download one dated national OSM snapshot and check integrity
+        run: |
+          set -euo pipefail
+          cd /tmp/cw5-src
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 1800 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 -o "$OSM_SNAPSHOT.md5" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT.md5"
+          md5sum -c "$OSM_SNAPSHOT.md5"
+          sha256sum "$OSM_SNAPSHOT" | tee /tmp/cw5-national/source.sha256
+          osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-national/source-info.txt
+          # The pair and both independently built packs use this exact source.
+          # Crop with a larger margin than the builder's internal halo.
+          osmium extract -b 5.42,44.92,6.08,45.33 -s complete_ways "$OSM_SNAPSHOT" -o pair.osm.pbf --overwrite
+          sha256sum pair.osm.pbf > /tmp/cw5-national/crop.sha256
+          rm "$OSM_SNAPSHOT"
+      - name: Rebuild adjacent packs together and independently
+        run: |
+          set -euo pipefail
+          python scripts/atlas_walk_cw5_metropole.py \
+            --mode preflight \
+            --boundary /tmp/cw5-src/france.geojson \
+            --source /tmp/cw5-src/pair.osm.pbf \
+            --source-sha256 "$(cut -d' ' -f1 /tmp/cw5-national/source.sha256)" \
+            --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" \
+            --catalogue-commit "$CATALOGUE_SHA" \
+            --out /tmp/cw5-national
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-metropolitan-preflight
+          path: |
+            /tmp/cw5-national/inventory.json
+            /tmp/cw5-national/preflight.json
+            /tmp/cw5-national/*.sha256
+            /tmp/cw5-national/source-info.txt
+            /tmp/cw5-national/together/
+            /tmp/cw5-national/isolated/*/manifest.json
+          retention-days: 7
+          if-no-files-found: warn
+          compression-level: 0
