@@ -1,0 +1,16 @@
+name: CW5 release staging integrity
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths: ['scripts/atlas_walk_cw5_stage_release.py','scripts/test_atlas_walk_cw5_stage_release.py','.github/workflows/atlas-cw5-release-staging.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - run: python3 scripts/test_atlas_walk_cw5_stage_release.py
