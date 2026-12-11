@@ -1,0 +1,50 @@
+name: Atlas communes (contours officiels)
+on:
+  workflow_dispatch:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['.github/workflows/atlas-communes.yml','scripts/atlas_communes.py','scripts/test_atlas_communes.py']
+permissions:
+  contents: write
+concurrency:
+  group: atlas-communes
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: test "${{ github.ref_name }}" = "essai-catalogue-enrichi"
+      - uses: actions/checkout@v5
+      - run: pip install 'h3>=4.2,<5' 'shapely>=2,<3'
+      - run: python scripts/test_atlas_communes.py
+      - name: Official boundaries
+        run: |
+          set -euo pipefail
+          for Y in 2026 2025; do
+            if curl -fsSL --retry 2 -o /tmp/communes.gz "https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/$Y/geojson/communes-100m.geojson.gz" && gzip -t /tmp/communes.gz; then
+              echo "YEAR=$Y" >> "$GITHUB_ENV"; break
+            fi
+          done
+      - name: Build shards
+        run: |
+          set -euo pipefail
+          rm -rf enrichi/atlas-communes
+          python scripts/atlas_communes.py --source /tmp/communes.gz --year "$YEAR" --out enrichi/atlas-communes
+          du -sh enrichi/atlas-communes
+          python - <<'PY'
+          import json,pathlib,h3
+          root=pathlib.Path("enrichi/atlas-communes")
+          for lat,lon,code in [(45.1885,5.7245,"38185"),(48.8566,2.3522,"75056"),(45.764,4.8357,"69123"),(44.66,-1.17,"33009")]:
+              d=json.loads((root/(h3.latlng_to_cell(lat,lon,5)+".json")).read_text())
+              assert code in d["communes"],(code,list(d["communes"]))
+          PY
+      - name: Publish only commune tiles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add enrichi/atlas-communes
+          git diff --cached --quiet && exit 0
+          git commit -m "Atlas: official commune polygon tiles"
+          git pull --rebase
+          git push
