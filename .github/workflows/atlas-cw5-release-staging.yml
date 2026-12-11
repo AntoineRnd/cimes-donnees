@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,8 +18,11 @@ jobs:
       - name: Compare original and optimized pack bytes on a border fixture
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq osmium-tool
+          if ! command -v osmium >/dev/null; then
+            sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+            sudo apt-get install -y -qq osmium-tool
+          fi
+          osmium --version
           python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
           python scripts/test_atlas_walk_cw5_fast_stage.py
       - name: Plan real national inventory (no PBF download)
