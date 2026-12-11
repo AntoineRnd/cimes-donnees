@@ -1,0 +1,125 @@
+name: CW5 national overnight staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - 'scripts/atlas_walk_cw5_overnight.py'
+      - '.github/workflows/atlas-cw5-overnight.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cw5-national-overnight-staging
+  cancel-in-progress: false
+jobs:
+  stage:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        worker: [0, 1]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      OSM_SNAPSHOT: france-261201.osm.pbf
+      SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+      BOUNDARY_SHA: a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
+      WORKER: ${{ matrix.worker }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+      - name: Install tooling and check synthetic parity
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
+          python scripts/test_atlas_walk_cw5_stage_release.py
+          python scripts/atlas_walk_cw5_batch_plan.py --selftest
+          python scripts/test_atlas_walk_cw5_fast_stage.py
+          python -m py_compile scripts/atlas_walk_cw5_overnight.py
+          mkdir -p /tmp/cw5-src /tmp/cw5-overnight
+          df -h /tmp
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 12000000
+      - name: Download immutable national source once per worker
+        run: |
+          set -euo pipefail
+          cd /tmp/cw5-src
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 --max-time 300 -o france.geojson https://download.geofabrik.de/europe/france/france.geojson
+          echo "$BOUNDARY_SHA  france.geojson" | sha256sum -c -
+          curl -fL --retry 2 --retry-all-errors --retry-max-time 4800 --connect-timeout 30 --max-time 4500 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+      - name: Gate - compare real optimized and original packs
+        run: |
+          python scripts/atlas_walk_cw5_overnight.py --phase prepare --worker "$WORKER" --work /tmp/cw5-overnight --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-src/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-worker-${{ matrix.worker }}-qualification
+          path: |
+            /tmp/cw5-overnight/parity.json
+            /tmp/cw5-overnight/inventory.json
+            /tmp/cw5-overnight/lots.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Generate wave 1 - validated owners only
+        run: |
+          python scripts/atlas_walk_cw5_overnight.py --phase wave --wave 1 --worker "$WORKER" --work /tmp/cw5-overnight --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-src/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-worker-${{ matrix.worker }}-wave-1
+          path: |
+            /tmp/cw5-overnight/wave-1/owners/
+            /tmp/cw5-overnight/wave-1/checkpoint.json
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn
+      - name: Generate wave 2 - validated owners only
+        run: |
+          python scripts/atlas_walk_cw5_overnight.py --phase wave --wave 2 --worker "$WORKER" --work /tmp/cw5-overnight --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-src/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-worker-${{ matrix.worker }}-wave-2
+          path: |
+            /tmp/cw5-overnight/wave-2/owners/
+            /tmp/cw5-overnight/wave-2/checkpoint.json
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn
+      - name: Generate wave 3 - validated owners only
+        run: |
+          python scripts/atlas_walk_cw5_overnight.py --phase wave --wave 3 --worker "$WORKER" --work /tmp/cw5-overnight --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-src/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-worker-${{ matrix.worker }}-wave-3
+          path: |
+            /tmp/cw5-overnight/wave-3/owners/
+            /tmp/cw5-overnight/wave-3/checkpoint.json
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn
+      - name: Generate wave 4 - validated owners only
+        run: |
+          python scripts/atlas_walk_cw5_overnight.py --phase wave --wave 4 --worker "$WORKER" --work /tmp/cw5-overnight --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-src/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cw5-worker-${{ matrix.worker }}-wave-4
+          path: |
+            /tmp/cw5-overnight/wave-4/owners/
+            /tmp/cw5-overnight/wave-4/checkpoint.json
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn
