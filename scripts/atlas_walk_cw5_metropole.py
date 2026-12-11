@@ -9,6 +9,7 @@ from shapely.geometry import shape, box
 from shapely.ops import unary_union
 import atlas_walk_partition as cw5
 import atlas_walk_national as catalogue
+import atlas_walk_cw5_batch_plan as batch_plan
 
 METRO=(-6.0,41.0,10.0,52.0)
 PAIR=((180,22),(180,23)) # Grenoble / La Morte, public geography only.
@@ -66,6 +67,7 @@ def main():
     p.add_argument("--catalogue-commit")
     p.add_argument("--mode",choices=["inventory","preflight","batch"],default="inventory")
     p.add_argument("--packs",nargs="*",default=[])
+    p.add_argument("--lot",help="Canonical lot identifier from the national inventory")
     a=p.parse_args()
     inv=inventory(a.boundary)
     save(a.out/"inventory.json",inv)
@@ -77,7 +79,20 @@ def main():
     actual=subprocess.check_output(["git","-C",str(catalogue.ROOT),"rev-parse","HEAD"],text=True).strip()
     if actual!=a.catalogue_commit:raise ValueError("Catalogue checkout mismatch")
     if a.mode=="batch":
-        stage(a.source,a.source_sha256,[parse_id(x) for x in a.packs],a.out/"batch",inv,actual)
+        if a.lot:
+            if a.packs:p.error("Use either --lot or --packs, not both")
+            matches=[l for l in batch_plan.plan(inv)["lots"] if l["id"]==a.lot]
+            if len(matches)!=1:p.error("Unknown lot identifier")
+            # Produce one owner at a time; all use the same local immutable source.
+            # This bounds the graph-building memory, including large urban lots.
+            manifests=[]
+            for ident in matches[0]["packs"]:
+                target=a.out/"owners"/ident
+                stage(a.source,a.source_sha256,[parse_id(ident)],target,inv,actual)
+                manifests.append(str(target/"manifest.json"))
+            save(a.out/"lot.json",{"status":"staged-not-live","id":a.lot,"manifests":manifests,"pack_count":len(manifests)})
+        else:
+            stage(a.source,a.source_sha256,[parse_id(x) for x in a.packs],a.out/"batch",inv,actual)
         return
     cw5.selftest()
     combined=stage(a.source,a.source_sha256,PAIR,a.out/"together",inv,actual)
