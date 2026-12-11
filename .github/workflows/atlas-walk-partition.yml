@@ -33,7 +33,18 @@ jobs:
           REGION: ${{ matrix.region }}
         run: |
           set -euo pipefail
-          curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}-latest.osm.pbf" || curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}/${REGION}-latest.osm.pbf"
+          # Connection refusals are not retried by curl's default --retry.
+          # Retry every transient transport error, then validate the PBF.
+          ok=0
+          for url in "https://download.geofabrik.de/europe/france/${REGION}-latest.osm.pbf" "https://download.geofabrik.de/europe/france/${REGION}/${REGION}-latest.osm.pbf"; do
+            if curl -fL --connect-timeout 30 --retry 7 --retry-all-errors --retry-max-time 480 --retry-delay 12 -o /tmp/region.osm.pbf.part "$url" && osmium fileinfo -F pbf /tmp/region.osm.pbf.part >/dev/null 2>&1; then
+              mv /tmp/region.osm.pbf.part /tmp/region.osm.pbf
+              ok=1
+              break
+            fi
+            rm -f /tmp/region.osm.pbf.part
+          done
+          test "$ok" = 1
       - name: Build unique packs and measure 12 km load
         env:
           CITY: ${{ matrix.city }}
