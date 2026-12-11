@@ -1,0 +1,14 @@
+name: Atlas publication - contrôle national
+on:
+  workflow_dispatch:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['scripts/publish_atlas_rarity.py','.github/workflows/extraction.yml','.github/workflows/atlas-publication-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/publish_atlas_rarity.py --check-only
