@@ -1,0 +1,79 @@
+name: Atlas pedestrian graph - national shard qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths: ['scripts/atlas_walk_national.py', '.github/workflows/atlas-walk-national.yml']
+permissions:
+  contents: read
+concurrency:
+  group: atlas-walk-national-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {city: paris, region: ile-de-france}
+          - {city: lyon, region: rhone-alpes}
+          - {city: grenoble, region: rhone-alpes}
+          - {city: quimper, region: bretagne}
+          - {city: arcachon, region: aquitaine}
+          - {city: voves, region: centre}
+          - {city: besayes, region: rhone-alpes}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install exact graph tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5'
+          python scripts/atlas_walk_national.py --selftest
+      - name: Download public OSM regional extract
+        env:
+          REGION: ${{ matrix.region }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}-latest.osm.pbf" || curl -fL --retry 3 -o /tmp/region.osm.pbf "https://download.geofabrik.de/europe/france/${REGION}/${REGION}-latest.osm.pbf"
+      - name: Build and measure national-format shard
+        env:
+          CITY: ${{ matrix.city }}
+        run: |
+          python scripts/atlas_walk_national.py --benchmark "$CITY" --source /tmp/region.osm.pbf --out /tmp/national-staging
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: national-shard-${{ matrix.city }}
+          path: /tmp/national-staging/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+  report:
+    needs: qualify
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: national-shard-*
+          path: /tmp/results
+      - name: Qualification report (not a deployment)
+        run: |
+          python - <<'PY'
+          import json, pathlib, os
+          files=list(pathlib.Path('/tmp/results').glob('*/report.json'))
+          lines=['# National CW4 qualification','Regional input benchmarks only; not national coverage.', '', '|City|Manifest bytes|Payload bytes|Files|Client budgets|Camp snap|','|---|---:|---:|---:|---|---|']
+          passed=len(files)==7
+          for f in sorted(files):
+              x=json.loads(f.read_text());city=f.parent.name.removeprefix('national-shard-')
+              ok=x['fits_current_client'];passed=passed and ok
+              lines.append(f"|{city}|{x['manifest_bytes']}|{x['bytes']}|{x['file_count']}|{'OK' if ok else 'EXCEEDS'}|{x['camp_diagnostics'][city]['camp_status']}|")
+          lines.append(f'\nReports: {len(files)}/7. Current client budget gate: {"PASS" if passed else "FAIL"}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('\n'.join(lines)+'\n')
+          print('\n'.join(lines))
+          if not passed:raise SystemExit(1)
+          PY
