@@ -1,0 +1,89 @@
+{
+  "status": "qualification-only",
+  "reports": {
+    "grenoble": {
+      "schema": 5,
+      "city": "grenoble",
+      "center": [
+        45.1885,
+        5.7245
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 4,
+      "whole_pack_download_bytes": 20593103,
+      "selective_verification_bytes": 2182423,
+      "selective_5km_mask_bytes": 290323,
+      "headers_bytes": 358358,
+      "links": 229925,
+      "snap_rows_requested": 34900,
+      "unattached_places": 394,
+      "raw_segments_stored": 952856,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    },
+    "lyon": {
+      "schema": 5,
+      "city": "lyon",
+      "center": [
+        45.764,
+        4.8357
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 4,
+      "whole_pack_download_bytes": 21289847,
+      "selective_verification_bytes": 2388709,
+      "selective_5km_mask_bytes": 306600,
+      "headers_bytes": 363694,
+      "links": 290184,
+      "snap_rows_requested": 31724,
+      "unattached_places": 223,
+      "raw_segments_stored": 972737,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    },
+    "besayes": {
+      "schema": 5,
+      "city": "besayes",
+      "center": [
+        44.9648,
+        5.08
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 4,
+      "whole_pack_download_bytes": 13106913,
+      "selective_verification_bytes": 1064941,
+      "selective_5km_mask_bytes": 274836,
+      "headers_bytes": 360670,
+      "links": 146388,
+      "snap_rows_requested": 1439,
+      "unattached_places": 128,
+      "raw_segments_stored": 597670,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    },
+    "arcachon": {
+      "schema": 5,
+      "city": "arcachon",
+      "center": [
+        44.658,
+        -1.168
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 4,
+      "whole_pack_download_bytes": 3257939,
+      "selective_verification_bytes": 452379,
+      "selective_5km_mask_bytes": 104200,
+      "headers_bytes": 145508,
+      "links": 40100,
+      "snap_rows_requested": 6041,
+      "unattached_places": 26,
+      "raw_segments_stored": 143589,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema": 5,
+  "city": "lyon",
+  "center": [
+    45.764,
+    4.8357
+  ],
+  "radius_m": 12000,
+  "ownership_grid_degrees": 0.25,
+  "pack_count": 4,
+  "whole_pack_download_bytes": 21289847,
+  "selective_verification_bytes": 2388709,
+  "selective_5km_mask_bytes": 306600,
+  "headers_bytes": 363694,
+  "links": 290184,
+  "snap_rows_requested": 31724,
+  "unattached_places": 223,
+  "raw_segments_stored": 972737,
+  "source_scope": "regional benchmark; regional border coverage not certified",
+  "status": "qualification-only; not live client compatible"
+}
