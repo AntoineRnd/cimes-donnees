@@ -42,7 +42,7 @@ def partition(nodes,edges):
     intern=collections.defaultdict(dict);cross=collections.defaultdict(dict)
     grouped_nodes=collections.defaultdict(dict);forced=collections.defaultdict(set)
     raw=collections.defaultdict(list)
-    for (a,b,d),w in edges.items():
+    for (a,b,d),w in sorted(edges.items()):
         p,q=nodes[a],nodes[b];u,v=key(p),key(q)
         grouped_nodes[u][a]=p;grouped_nodes[v][b]=q
         raw[min(u,v)].append((a,b,d,w))
@@ -82,7 +82,7 @@ def write_pack(path,k,blocks):
         f.write(b"CWP5"+struct.pack("<I",len(head))+head)
         for p in parts:f.write(p)
     assert path.stat().st_size==8+len(head)+off
-    return {"file":path.name,"bounds":bounds(k),"bytes":path.stat().st_size,"header_bytes":8+len(head),
+    return {"file":path.name,"bounds":bounds(k),"bytes":path.stat().st_size,"header_bytes":8+len(head),"header_sha256":hashlib.sha256(b"CWP5"+struct.pack("<I",len(head))+head).hexdigest(),
             "sha256":hashlib.file_digest(path.open("rb"),"sha256").hexdigest(),"blocks":index}
 def selftest():
     graph.selftest()
@@ -105,9 +105,14 @@ def selftest():
     assert 1 not in dijkstra(adjacencies(merged),[(5,0)],12000)
     assert len({x[:3] for rows in raw.values() for x in rows})==len(ed)
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
-def build(source,output,city):
-    _,center=BENCHMARKS[city]
-    keys=request_keys(center,RADIUS+150)
+def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None):
+    if keys_override is None:
+        _,center=BENCHMARKS[city]
+        keys=request_keys(center,RADIUS+150)
+    else:
+        keys=set(keys_override)
+        if not keys:raise ValueError("Empty pack selection")
+        center=(sum(k[0]+.5 for k in keys)*STEP/len(keys),sum(k[1]+.5 for k in keys)*STEP/len(keys))
     s=min(bounds(k)[0] for k in keys);w=min(bounds(k)[1] for k in keys)
     n=max(bounds(k)[2] for k in keys);e=max(bounds(k)[3] for k in keys)
     dy=HALO/110540;dx=HALO/(111000*math.cos(math.radians(n+dy)))
@@ -188,11 +193,12 @@ def build(source,output,city):
                 "selective_verification_bytes":verification,"selective_5km_mask_bytes":mask_bytes,
                 "headers_bytes":headers,"links":links_count,"snap_rows_requested":snap_count,
                 "unattached_places":unknown,"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
-                "source_scope":"regional benchmark; regional border coverage not certified",
+                "source_scope":source_scope,"source_sha256":source_sha256,
                 "status":"qualification-only; not live client compatible"}
         (output/"report.json").write_text(json.dumps(report,indent=2))
         (output/"manifest.json").write_text(json.dumps({"schema":5,"report":report,"packs":manifests},separators=(",",":")))
         print(json.dumps(report,indent=2),flush=True)
+        return {"schema":5,"report":report,"packs":manifests}
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--selftest",action="store_true");p.add_argument("--city",choices=sorted(BENCHMARKS))
