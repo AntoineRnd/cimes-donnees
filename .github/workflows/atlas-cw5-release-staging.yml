@@ -15,3 +15,19 @@ jobs:
           sparse-checkout: scripts
       - run: python3 scripts/test_atlas_walk_cw5_stage_release.py
       - run: python3 scripts/atlas_walk_cw5_batch_plan.py --selftest
+      - name: Plan real national inventory (no PBF download)
+        run: |
+          set -euo pipefail
+          python -m pip install 'shapely>=2,<3' 'h3>=4,<5'
+          mkdir -p /tmp/cw5-plan
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 -o /tmp/cw5-plan/france.geojson https://download.geofabrik.de/europe/france/france.geojson
+          python scripts/atlas_walk_cw5_metropole.py --boundary /tmp/cw5-plan/france.geojson --out /tmp/cw5-plan --mode inventory
+          python scripts/atlas_walk_cw5_batch_plan.py --inventory /tmp/cw5-plan/inventory.json --out /tmp/cw5-plan/lots.json
+          python -c 'import json; p=json.load(open("/tmp/cw5-plan/lots.json")); assert p["pack_count"]==1594'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-lot-plan
+          path: |
+            /tmp/cw5-plan/inventory.json
+            /tmp/cw5-plan/lots.json
+          retention-days: 7
