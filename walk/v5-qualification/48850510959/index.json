@@ -1,0 +1,68 @@
+{
+  "status": "qualification-only",
+  "reports": {
+    "paris": {
+      "schema": 5,
+      "city": "paris",
+      "center": [
+        48.8566,
+        2.3522
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 6,
+      "whole_pack_download_bytes": 53052019,
+      "selective_verification_bytes": 5533657,
+      "selective_5km_mask_bytes": 177320,
+      "headers_bytes": 545095,
+      "links": 879112,
+      "snap_rows_requested": 37368,
+      "unattached_places": 675,
+      "raw_segments_stored": 2417212,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    },
+    "quimper": {
+      "schema": 5,
+      "city": "quimper",
+      "center": [
+        47.996,
+        -4.102
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 6,
+      "whole_pack_download_bytes": 13353614,
+      "selective_verification_bytes": 1733661,
+      "selective_5km_mask_bytes": 231289,
+      "headers_bytes": 414952,
+      "links": 132718,
+      "snap_rows_requested": 31584,
+      "unattached_places": 176,
+      "raw_segments_stored": 598750,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    },
+    "voves": {
+      "schema": 5,
+      "city": "voves",
+      "center": [
+        48.2713,
+        1.6256
+      ],
+      "radius_m": 12000,
+      "ownership_grid_degrees": 0.25,
+      "pack_count": 6,
+      "whole_pack_download_bytes": 5302149,
+      "selective_verification_bytes": 861334,
+      "selective_5km_mask_bytes": 246765,
+      "headers_bytes": 510023,
+      "links": 68677,
+      "snap_rows_requested": 1600,
+      "unattached_places": 95,
+      "raw_segments_stored": 206098,
+      "source_scope": "regional benchmark; regional border coverage not certified",
+      "status": "qualification-only; not live client compatible"
+    }
+  }
+}
