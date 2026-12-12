@@ -110,11 +110,22 @@ jobs:
           (out/"packs.json").write_text(json.dumps(packs))
           print(json.dumps(result,indent=2))
           PY
+      - name: Restore exact verified boundary cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-readiness/france.geojson
+          key: cw5-boundary-a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
       - name: Sample 12 km client windows across the pinned metropolitan boundary
         run: |
           set -euo pipefail
-          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 --max-time 300 -o /tmp/cw5-readiness/france.geojson https://download.geofabrik.de/europe/france/france.geojson
-          echo "$BOUNDARY_SHA  /tmp/cw5-readiness/france.geojson" | sha256sum -c -
+          boundary=/tmp/cw5-readiness/france.geojson
+          if ! test -f "$boundary" || ! echo "$BOUNDARY_SHA  $boundary" | sha256sum -c -; then
+            rm -f "$boundary" "$boundary.part"
+            curl -fL --retry 10 --retry-all-errors --retry-delay 30 --retry-max-time 420 --connect-timeout 30 --max-time 300 -o "$boundary.part" https://download.geofabrik.de/europe/france/france.geojson
+            echo "$BOUNDARY_SHA  $boundary.part" | sha256sum -c -
+            mv "$boundary.part" "$boundary"
+          fi
+          echo "$BOUNDARY_SHA  $boundary" | sha256sum -c -
           python -m pip install 'shapely>=2,<3'
           python - <<'PY'
           import math,json,pathlib,collections
@@ -156,6 +167,11 @@ jobs:
           (out/"windows.json").write_text(json.dumps(result,indent=2))
           print(json.dumps(result,indent=2))
           PY
+      - name: Save verified boundary for subsequent audits
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/cw5-readiness/france.geojson
+          key: cw5-boundary-a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
       - uses: actions/upload-artifact@v4
         if: always()
         with:
