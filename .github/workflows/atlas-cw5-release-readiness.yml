@@ -19,7 +19,7 @@ jobs:
       VERSION: 1ab0edbba4a273474e9c47a00c14f5e1a5f52861ce186adc88d84526c1721019
       ROOT_SHA: 9edb2eae82736b1c1f5208e9ced800f1dc077246cb7859accd12af7c2d9e3faa
       SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
-      BOUNDARY_SHA: a3f170b6c2dd8918ea0c0e34f5a8fda2b74ad4001fcb1b448d85ec9dd6f991b
+      BOUNDARY_SHA: a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
       CATALOGUE_SHA: c5fe684ba97e2607b8fba6da49b236f182834879
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +64,8 @@ jobs:
           index_path=root/"index.json"
           assert stage.sha(index_path)==os.environ["ROOT_SHA"]
           index=json.loads(index_path.read_text())
-          assert (index["schema"],index["status"],index["source_sha256"],index["catalogue_commit"],index["boundary_sha256"],index["missing_inventory_count"])==(5,"staged-not-live",os.environ["SOURCE_SHA"],os.environ["CATALOGUE_SHA"],os.environ["BOUNDARY_SHA"],0)
+          for key,expected_value in {"schema":5,"status":"staged-not-live","source_sha256":os.environ["SOURCE_SHA"],"catalogue_commit":os.environ["CATALOGUE_SHA"],"boundary_sha256":os.environ["BOUNDARY_SHA"],"missing_inventory_count":0}.items():
+              assert index[key]==expected_value, f"{key}: expected {expected_value!r}, got {index[key]!r}"
           assert index["empty"]==[] and len(index["packs"])==1594
           report=json.loads((base/"report.json").read_text())
           parity=json.loads(pathlib.Path("/tmp/cw5-parity/report.json").read_text())
