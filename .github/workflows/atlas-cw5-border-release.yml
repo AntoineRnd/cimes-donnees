@@ -1,0 +1,72 @@
+name: CW5 border-qualified staged release
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - '.github/workflows/atlas-cw5-border-release.yml'
+      - 'scripts/atlas_walk_cw5_border_release.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-border-release
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Pin both successful artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 6000000
+          for run in 48949654740 48962430102; do
+            test "$(gh api repos/${{ github.repository }}/actions/runs/$run --jq .conclusion)" = success
+            gh api repos/${{ github.repository }}/actions/runs/$run/artifacts > /tmp/$run.json
+          done
+          python - <<'PY'
+          import json
+          for run,ident,name in [(48949654740,16606710446,"CW5-national-consolidated-not-live"),(48962430102,16613570295,"CW5-boundary-qualification-not-live")]:
+              assert any(x["id"]==ident and x["name"]==name and not x["expired"] for x in json.load(open(f"/tmp/{run}.json"))["artifacts"])
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-consolidated-not-live
+          run-id: 48949654740
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-release
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-boundary-qualification-not-live
+          run-id: 48962430102
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-border
+      - uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-readiness/france.geojson
+          key: cw5-boundary-a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
+      - name: Check pinned boundary and assemble immutable candidate
+        run: |
+          set -euo pipefail
+          boundary=/tmp/cw5-readiness/france.geojson
+          mkdir -p "$(dirname "$boundary")"
+          if ! test -f "$boundary" || ! echo "a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b  $boundary" | sha256sum -c -; then
+            curl -fL --retry 10 --retry-all-errors --retry-delay 30 --retry-max-time 420 --connect-timeout 30 --max-time 300 -o "$boundary.part" https://download.geofabrik.de/europe/france/france.geojson
+            echo "a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b  $boundary.part" | sha256sum -c -
+            mv "$boundary.part" "$boundary"
+          fi
+          python -m pip install 'shapely>=2,<3'
+          python scripts/atlas_walk_cw5_border_release.py --release /tmp/cw5-release --border /tmp/cw5-border --boundary "$boundary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-border-qualified-staged-not-live
+          path: /tmp/cw5-release/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
