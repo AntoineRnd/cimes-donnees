@@ -1,0 +1,48 @@
+name: CW5 offline seven-window structural checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - 'scripts/atlas_walk_cw5_offline_windows.py'
+      - '.github/workflows/atlas-cw5-offline-windows.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-offline-windows
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Verify pinned artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 6000000
+          gh api repos/${{ github.repository }}/actions/runs/48949654740/artifacts > /tmp/cw5-artifacts.json
+          python - <<'PY'
+          import json
+          assert {x["name"]:x["id"] for x in json.load(open("/tmp/cw5-artifacts.json"))["artifacts"] if not x["expired"]}=={"CW5-national-consolidated-not-live":16606710446}
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-consolidated-not-live
+          run-id: 48949654740
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-release
+      - name: Check stored cross-owner links and masks without Geofabrik
+        run: python scripts/atlas_walk_cw5_offline_windows.py --staged /tmp/cw5-release --out /tmp/cw5-offline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-offline-seven-window-not-live
+          path: /tmp/cw5-offline/report.json
+          retention-days: 7
+          if-no-files-found: warn
