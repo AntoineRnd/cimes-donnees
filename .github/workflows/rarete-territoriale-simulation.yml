@@ -1,0 +1,24 @@
+name: CIMES rarete - simulation comparative uniquement
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_territoriale_simulation.py','.github/workflows/rarete-territoriale-simulation.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rarete-territoriale-simulation
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/rarete_territoriale_simulation.py --out /tmp/rarete-simulation
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rarete-comparaison-nationale-non-publiee
+          path: /tmp/rarete-simulation
+          retention-days: 14
