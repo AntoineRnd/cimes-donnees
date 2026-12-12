@@ -50,15 +50,33 @@ def main():
     g=metro.geometry(a.boundary); targets=needed(g,inv["packs"])
     assert targets and not targets.intersection(inv["packs"])
     prepared=prep(g);w,s,e,n=g.bounds
-    for ident in targets:
+    # The inventory begins at floor(min_coordinate*4). At an exact grid
+    # boundary the adjacent lower cell can touch the polygon without being
+    # enumerated. Such a cell still requires source qualification, not an
+    # assumption of emptiness. Reject positive-area inventory gaps explicitly.
+    touches=[]; exterior=[]; interior_gaps=[]
+    for ident in sorted(targets):
         y,x=metro.parse_id(ident)
-        assert not prepared.intersects(box(x/4,y/4,(x+1)/4,(y+1)/4))
+        cell=box(x/4,y/4,(x+1)/4,(y+1)/4)
+        if not prepared.intersects(cell):
+            exterior.append(ident)
+        elif g.intersection(cell).area==0:
+            touches.append(ident)
+        else:
+            interior_gaps.append(ident)
+    report.update({"exterior_owners":exterior,"boundary_touch_owners":touches,
+                   "positive_area_inventory_gaps":interior_gaps})
+    save()
+    assert not interior_gaps, "Positive-area inventory gaps: "+str(interior_gaps)
+    # A synthetic exact-grid corner must be a touch, never an interior gap.
+    assert box(0,0,.25,.25).intersection(box(-.25,0,0,.25)).area==0
+    inventory_ids=set(inv["packs"])
     sampled=set();affected=0
     for yi in range(math.ceil(s*20),math.floor(n*20)+1):
         for xi in range(math.ceil(w*20),math.floor(e*20)+1):
             lat,lon=yi/20,xi/20
             if not prepared.covers(Point(lon,lat)):continue
-            missing={cw5.name(k) for k in cw5.request_keys((lat,lon),12150)}-set(inv["packs"])
+            missing={cw5.name(k) for k in cw5.request_keys((lat,lon),12150)}-inventory_ids
             if missing:
                 affected+=1;sampled.update(missing)
     assert affected==787 and sampled<=targets
