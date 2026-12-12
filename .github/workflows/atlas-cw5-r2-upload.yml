@@ -1,0 +1,58 @@
+name: CW5 R2 immutable candidate upload
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - '.github/workflows/atlas-cw5-r2-upload.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-r2-candidate-upload
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/feature/atlas-walk-network'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Verify the exact successful national and client qualification runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 6000000
+          test "$(gh api repos/AntoineRnd/cimes-donnees/actions/runs/48966739721 --jq .conclusion)" = success
+          test "$(gh api repos/AntoineRnd/Cimes-app/actions/runs/48967404379 --jq .conclusion)" = success
+          gh api repos/AntoineRnd/cimes-donnees/actions/runs/48966739721/artifacts > /tmp/cw5-upload-artifacts.json
+          python - <<'PY'
+          import json
+          assert any(x["id"]==16613319863 and x["name"]=="CW5-border-qualified-staged-not-live" and not x["expired"] and x["digest"]=="sha256:e4f31c82ef092f85e78587aaf3931989daf348ecac48a28c2ef45cd185461535" for x in json.load(open("/tmp/cw5-upload-artifacts.json"))["artifacts"])
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-border-qualified-staged-not-live
+          run-id: 48966739721
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-release
+      - name: Install S3 client
+        run: python -m pip install 'boto3>=1.37,<2'
+      - name: Upload without overwrite, verify all bytes and check Worker ranges
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          PYTHONUNBUFFERED: '1'
+        run: python scripts/atlas_walk_cw5_r2_upload.py --release /tmp/cw5-release --out /tmp/cw5-upload/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-R2-host-verification-not-live
+          path: /tmp/cw5-upload/report.json
+          if-no-files-found: warn
+          retention-days: 7
