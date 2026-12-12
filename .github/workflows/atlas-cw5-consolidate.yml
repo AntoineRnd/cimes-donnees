@@ -1,0 +1,62 @@
+name: CW5 national consolidation integrity
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - 'scripts/atlas_walk_cw5_consolidate.py'
+      - '.github/workflows/atlas-cw5-consolidate.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-national-consolidation
+  cancel-in-progress: false
+jobs:
+  consolidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Check disk and pinned artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 10000000
+          gh api repos/${{ github.repository }}/actions/runs/48901684670/artifacts --paginate > /tmp/overnight-artifacts.json
+          gh api repos/${{ github.repository }}/actions/runs/48943202531/artifacts > /tmp/sparse-artifacts.json
+          python - <<'PY'
+          import json
+          expected={"cw5-worker-0-qualification":16585712058,"cw5-worker-1-qualification":16591162599,"cw5-worker-0-wave-1":16588176862,"cw5-worker-0-wave-2":16590141941,"cw5-worker-0-wave-3":16590221996,"cw5-worker-0-wave-4":16589607283,"cw5-worker-1-wave-1":16594165021,"cw5-worker-1-wave-2":16596060284,"cw5-worker-1-wave-3":16595662775,"cw5-worker-1-wave-4":16595892569}
+          assert {x["name"]:x["id"] for x in json.load(open("/tmp/overnight-artifacts.json"))["artifacts"] if not x["expired"]}==expected
+          assert {x["name"]:x["id"] for x in json.load(open("/tmp/sparse-artifacts.json"))["artifacts"] if not x["expired"]}=={"CW5-sparse-recovery-staging":16604494891}
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cw5-worker-*
+          run-id: 48901684670
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-prior
+          merge-multiple: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-sparse-recovery-staging
+          run-id: 48943202531
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-sparse
+      - name: Validate every owner and stage immutable release
+        run: |
+          set -euo pipefail
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
+          python scripts/test_atlas_walk_cw5_stage_release.py
+          python scripts/atlas_walk_cw5_consolidate.py --prior /tmp/cw5-prior --sparse /tmp/cw5-sparse --out /tmp/cw5-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-consolidated-not-live
+          path: /tmp/cw5-release/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
