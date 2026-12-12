@@ -1,0 +1,88 @@
+name: CW5 boundary owner qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/atlas-walk-network]
+    paths:
+      - '.github/workflows/atlas-cw5-boundary-owners.yml'
+      - 'scripts/atlas_walk_cw5_boundary_owners.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-boundary-owners
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OSM_SNAPSHOT: france-261201.osm.pbf
+      SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+      BOUNDARY_SHA: a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+      - name: Pin prior successful audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 10000000
+          gh api repos/${{ github.repository }}/actions/runs/48960986337/artifacts > /tmp/cw5-audit-meta.json
+          python - <<'PY'
+          import json
+          assert any(x["name"]=="CW5-national-readiness-not-live" and x["id"]==16611056869 and not x["expired"] for x in json.load(open("/tmp/cw5-audit-meta.json"))["artifacts"])
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-readiness-not-live
+          run-id: 48960986337
+          github-token: ${{ github.token }}
+          path: /tmp/cw5-audit
+      - uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-readiness/france.geojson
+          key: cw5-boundary-a3f170b6c2dd8918ea0c0e34f5a8fda2b774ad4001fcb1b448d85ec9dd6f991b
+      - name: Verify boundary and pinned OSM source
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-src /tmp/cw5-readiness
+          boundary=/tmp/cw5-readiness/france.geojson
+          if ! test -f "$boundary" || ! echo "$BOUNDARY_SHA  $boundary" | sha256sum -c -; then
+            curl -fL --retry 10 --retry-all-errors --retry-delay 30 --retry-max-time 420 --connect-timeout 30 --max-time 300 -o "$boundary.part" https://download.geofabrik.de/europe/france/france.geojson
+            echo "$BOUNDARY_SHA  $boundary.part" | sha256sum -c -
+            mv "$boundary.part" "$boundary"
+          fi
+          echo "$BOUNDARY_SHA  $boundary" | sha256sum -c -
+          cd /tmp/cw5-src
+          curl -fL --retry 2 --retry-all-errors --retry-delay 30 --retry-max-time 4800 --connect-timeout 30 --max-time 4500 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 4000000
+      - name: Install qualification tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
+      - name: Classify exterior owners with the same CW5 source and builder
+        run: |
+          set -euo pipefail
+          python scripts/atlas_walk_cw5_boundary_owners.py --source "/tmp/cw5-src/$OSM_SNAPSHOT" --boundary /tmp/cw5-readiness/france.geojson --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --audit /tmp/cw5-audit --out /tmp/cw5-border
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-boundary-qualification-not-live
+          path: /tmp/cw5-border/
+          retention-days: 7
+          if-no-files-found: warn
+          compression-level: 0
