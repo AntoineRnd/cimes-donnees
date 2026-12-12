@@ -5,6 +5,7 @@ on:
     branches: [feature/atlas-walk-network]
     paths:
       - '.github/workflows/atlas-cw5-r2-upload.yml'
+      - 'scripts/atlas_walk_cw5_r2_upload.py'
 permissions:
   contents: read
   actions: read
