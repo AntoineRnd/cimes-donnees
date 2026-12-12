@@ -43,24 +43,28 @@ jobs:
           import json
           assert {x["name"]:x["id"] for x in json.load(open("/tmp/cw5-consolidated-artifacts.json"))["artifacts"] if not x["expired"]}=={"CW5-national-consolidated-not-live":16606710446}
           PY
+      - name: Recover pinned source first (no artifact download on source outage)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-src
+          cd /tmp/cw5-src
+          curl -fL --retry 4 --retry-all-errors --retry-delay 30 --retry-max-time 240 --connect-timeout 30 --max-time 300 -o france.geojson https://download.geofabrik.de/europe/france/france.geojson
+          echo "$BOUNDARY_SHA  france.geojson" | sha256sum -c -
+          curl -fL --retry 2 --retry-all-errors --retry-delay 30 --retry-max-time 4800 --connect-timeout 30 --max-time 4500 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          test "$(df --output=avail -k /tmp | tail -1)" -gt 6000000
       - uses: actions/download-artifact@v4
         with:
           name: CW5-national-consolidated-not-live
           run-id: 48949654740
           github-token: ${{ github.token }}
           path: /tmp/cw5-release
-      - name: Install tooling and download pinned source
+      - name: Install tooling after source and artifact verification
         run: |
           set -euo pipefail
           sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -qq osmium-tool
           python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'shapely>=2,<3'
-          mkdir -p /tmp/cw5-src
-          cd /tmp/cw5-src
-          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 --max-time 300 -o france.geojson https://download.geofabrik.de/europe/france/france.geojson
-          echo "$BOUNDARY_SHA  france.geojson" | sha256sum -c -
-          curl -fL --retry 2 --retry-all-errors --retry-max-time 4800 --connect-timeout 30 --max-time 4500 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
-          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
           test "$(df --output=avail -k /tmp | tail -1)" -gt 3000000
       - name: Compare seven independent national windows with joint builds
         run: |
