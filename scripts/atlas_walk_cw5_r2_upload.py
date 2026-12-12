@@ -1,5 +1,5 @@
 """Upload only the qualified immutable CW5 candidate. No deletes or activation."""
-import argparse, concurrent.futures, hashlib, json, os, pathlib, re, urllib.request
+import argparse, concurrent.futures, contextlib, hashlib, json, os, pathlib, re, urllib.request, urllib.error
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -33,9 +33,13 @@ def local_inventory(root):
     return index,expected
 
 def request(url,headers=None):
-    req=urllib.request.Request(url,headers=headers or {})
-    with urllib.request.urlopen(req,timeout=30) as r:
-        return r.status,r.headers,r.read(24000001)
+    req=urllib.request.Request(url,headers={"User-Agent":"CIMES-Atlas-Verification/1.1","Accept":"*/*",**(headers or {})})
+    try:
+        with urllib.request.urlopen(req,timeout=30) as r:
+            return r.status,r.headers,r.read(24000001)
+    except urllib.error.HTTPError as e:
+        print("Public HTTP check:",e.code,"server:",e.headers.get("Server"),"cf-ray:",e.headers.get("CF-Ray"),"cf-mitigated:",e.headers.get("cf-mitigated"),flush=True)
+        raise
 
 def main():
     p=argparse.ArgumentParser()
@@ -45,8 +49,6 @@ def main():
     root=a.release/"cw5"/VERSION
     index,expected=local_inventory(root)
     print("Local inventory and all checksums verified: 3189 objects.",flush=True)
-    status,headers,body=request(HOST+"/")
-    assert status==200 and body.strip()==b"CIMES Atlas - Worker OK","Unexpected Worker health response"
     assert os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY"),"Missing R2 secrets"
     s3=boto3.client("s3",endpoint_url=ENDPOINT,region_name="auto",config=Config(signature_version="s3v4",s3={"addressing_style":"path"},request_checksum_calculation="when_required",response_checksum_validation="when_required",max_pool_connections=10,retries={"mode":"standard","total_max_attempts":4},connect_timeout=15,read_timeout=90))
     existing={}
@@ -60,7 +62,7 @@ def main():
         assert size==(root/name).stat().st_size,"Existing immutable object size mismatch"
     def verify(name):
         response=s3.get_object(Bucket=BUCKET,Key=PREFIX+name)
-        with response["Body"] as body:
+        with contextlib.closing(response["Body"]) as body:
             digest=hashlib.sha256()
             count=0
             for chunk in body.iter_chunks(chunk_size=1024*1024):
@@ -86,6 +88,11 @@ def main():
                 print("Verified remote payloads:",i,"/",len(names),flush=True)
     upload("index.json")
     print("Staged index verified and available; not certified/live.",flush=True)
+    a.out.parent.mkdir(parents=True,exist_ok=True)
+    interim={"status":"r2-objects-verified-public-host-pending-not-live","version":VERSION,"index_sha256":ROOT,"bucket":BUCKET,"verified_objects":len(expected),"stored_bytes":2243929082,"certificate_12km":False,"app_enabled":False}
+    a.out.write_text(json.dumps(interim,indent=2)+"\n")
+    status,headers,body=request(HOST+"/")
+    assert status==200 and body.strip()==b"CIMES Atlas - Worker OK","Unexpected Worker health response"
     base=HOST+"/"+PREFIX
     status,headers,data=request(base+"index.json",{"Origin":"capacitor://localhost"})
     assert status==200 and hashlib.sha256(data).hexdigest()==ROOT and headers.get("Access-Control-Allow-Origin")=="*"
