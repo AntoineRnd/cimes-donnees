@@ -7,6 +7,7 @@ import argparse, collections, csv, hashlib, json, math, pathlib, re, unicodedata
 import h3
 from shapely.geometry import Polygon, Point
 from shapely import make_valid
+from shapely.strtree import STRtree
 from rarete_territoriale_simulation import L, named, summit, classify, promotion_evidence, distance, GEN_ALL
 
 def digest(o):
@@ -52,6 +53,25 @@ def territory(point,geoms):
     # Covers includes boundary; ambiguous points are explicitly unresolved.
     found=[code for code,(_,parts) in geoms.items() if any(g.covers(point) for g in parts)]
     return found[0] if len(found)==1 else None
+def global_geometry(root):
+    # The same polygon appears in several H3 tiles. Deduplicate identical parts,
+    # then query a national spatial index independently of the H3 tile assignment.
+    shapes=[];codes=[];seen=set()
+    for folder in ("atlas-communes","atlas-arrondissements"):
+        for f in sorted((root/folder).glob("*.json")):
+            if f.name=="index.json":continue
+            for code,c in json.loads(f.read_text())["communes"].items():
+                if code in ("75056","69123","13055"):continue
+                for poly in c["polygons"]:
+                    k=(code,digest(poly))
+                    if k in seen:continue
+                    seen.add(k)
+                    if not poly or len(poly[0])<4:continue
+                    g=make_valid(Polygon(poly[0],poly[1:]))
+                    if not g.is_empty:shapes.append(g);codes.append(code)
+    return STRtree(shapes),shapes,codes
+def global_matches(point,tree,codes):
+    return sorted({codes[int(i)] for i in tree.query(point,predicate="covered_by")})
 def duplicate_review(entries,mapping):
     by_q=collections.defaultdict(list); by_name=collections.defaultdict(list)
     for p in entries.values():
@@ -95,6 +115,11 @@ def tests():
     assert territory(Point(1,1),{"a":("A",[Polygon([(0,0),(2,0),(2,2),(0,2)])])})=="a"
     assert territory(Point(1,1),{}) is None
     assert not eligible({**a,"acc":"private"})
+    polys=[Polygon([(0,0),(2,0),(2,2),(0,2)]),Polygon([(2,0),(4,0),(4,2),(2,2)])]
+    tree=STRtree(polys)
+    assert global_matches(Point(1,1),tree,["a","b"])==["a"]
+    assert global_matches(Point(2,1),tree,["a","b"])==["a","b"]
+    assert global_matches(Point(5,1),tree,["a","b"])==[]
 def main():
     tests()
     ap=argparse.ArgumentParser();ap.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));ap.add_argument("--live",required=True,type=pathlib.Path);ap.add_argument("--out",required=True,type=pathlib.Path);a=ap.parse_args()
@@ -135,6 +160,35 @@ def main():
             k=p["id"];code=territory(Point(p["lon"],p["lat"]),geoms)
             if code is None:unresolved.append(k);continue
             index[code]["ids"][L.index(mapping[k])].append(k)
+    # Recheck missing H3 assignments with a complete spatial index. Never snap to
+    # a nearby commune or guess at ambiguous borders. Distances are diagnostic only.
+    tree,shapes,codes=global_geometry(a.source)
+    initial_unresolved=len(unresolved);remaining=[];recovered=[];review=[]
+    for k in unresolved:
+        p=source[k];point=Point(p["lon"],p["lat"]);matches=global_matches(point,tree,codes)
+        if len(matches)==1:
+            index[matches[0]]["ids"][L.index(mapping[k])].append(k)
+            recovered.append(k)
+            continue
+        remaining.append(k)
+        if matches:
+            review.append({"id":k,"name":p["n"],"category":p.get("c"),"rarity":mapping[k],"reason":"overlap-or-boundary","codes":matches})
+        else:
+            i=int(tree.nearest(point));g=shapes[i]
+            from shapely.ops import nearest_points
+            near=nearest_points(point,g)[1]
+            metres=round(distance(p,(near.y,near.x))*1000)
+            review.append({"id":k,"name":p["n"],"category":p.get("c"),"rarity":mapping[k],"reason":"outside-contours","nearest_code":codes[i],"approx_metres":metres})
+    unresolved=remaining
+    write(a.out/"territory-boundary-review.json",{"initial_unresolved":initial_unresolved,"recovered_ids":recovered,"remaining":review})
+    # Audit every assigned ID against the national index as well, not just failures.
+    mismatch=[]
+    for code,c in index.items():
+        for ids in c["ids"]:
+            for k in ids:
+                p=source[k];matches=global_matches(Point(p["lon"],p["lat"]),tree,codes)
+                if matches!=[code]:mismatch.append({"id":k,"assigned":code,"matches":matches})
+    write(a.out/"territory-assignment-mismatches.json",mismatch)
     assigned=set()
     for c in index.values():
         for i,ids in enumerate(c["ids"]):
@@ -151,6 +205,9 @@ def main():
     write(a.out/"live-diff.json",{"only_enriched":sorted(set(source)-set(live)),"only_live":sorted(set(live)-set(source)),"changed":changed,"same_id_conflicts_enriched":conflicts,"same_id_conflicts_live":live_conflicts})
     witnesses={code:{"name":index[code]["name"],"counts":index[code]["counts"]} for code in ("38516","38185","75001","69123","29232","33009","28422","26049") if code in index}
     report={"status":"staging-not-live","rarity_sha256":sha,"rarity_counts":dict(collections.Counter(mapping.values())),"duplicate_pairs":len(duplicates),"duplicate_rarity_disagreement":sum(x["rarity_a"]!=x["rarity_b"] for x in duplicates),"oversize_qid_groups":len(oversize),"promotions_by_evidence":dict(collections.Counter(p["evidence"] for p in promotions)),"classified_mh_by_category":dict(collections.Counter(p["category"] for p in promotions if p["evidence"]=="monument-historique-classe")),"territories":len(index),"assigned":len(assigned),"excluded":len(excluded),"unresolved":len(unresolved),"territory_witnesses":witnesses,"catalogue_comparison":{"enriched":len(source),"live":len(live),"only_enriched":len(set(source)-set(live)),"only_live":len(set(live)-set(source)),"changed":len(changed),"same_id_conflicts_enriched":len(conflicts),"same_id_conflicts_live":len(live_conflicts)},"limitations":["Potential duplicates are reviewed, never automatically merged. No local rarity quotas.","Territorial polygons are the existing simplified administrative contours; ambiguous points are not counted.","Catalogue inventory is not pedestrian access certification; explicit private/no excluded.","Enriched and live catalogue reconciliation is required before publication. No app or live data change."]}
+    report["geometry_audit"]={"initial_unresolved":initial_unresolved,"recovered_by_global_index":len(recovered),"remaining":len(unresolved),"assigned_global_mismatches":len(mismatch),"reasons":dict(collections.Counter(r["reason"] for r in review)),"outside_distance_bands":dict(collections.Counter("0-100m" if r["approx_metres"]<=100 else "100-500m" if r["approx_metres"]<=500 else "500m-5km" if r["approx_metres"]<=5000 else ">5km" for r in review if r["reason"]=="outside-contours"))}
+    report["duplicate_audit"]={"both_same_qid_and_name_near":sum(len(r["reasons"])==2 for r in duplicates),"same_qid_within_150m":sum("same-wikidata" in r["reasons"] and r["metres"]<=150 for r in duplicates),"different_qid_same_name_near":sum(bool(r["wd_a"] and r["wd_b"] and r["wd_a"]!=r["wd_b"] and "same-name-within-150m" in r["reasons"]) for r in duplicates),"witness_pairs":[r for r in duplicates if any(n in (r["name_a"],r["name_b"]) for n in ("Tour Eiffel","Mont Saint-Michel","Tour Perret","Dune du Pilat","Mont Rachais"))]}
+    report["classified_mh_evidence"]={"no_wikipedia_languages":sum(p["evidence"]=="monument-historique-classe" and not p["sl"] for p in promotions),"access_uncertain":sum(p["evidence"]=="monument-historique-classe" and p["acc"]=="?" for p in promotions)}
     write(a.out/"report.json",report)
     print(json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
