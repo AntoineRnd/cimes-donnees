@@ -88,6 +88,17 @@ def historical_scores(source,base):
     assert replay==base, f"Original scorer does not reproduce frozen assignments: {len(mismatches)} differences"
     rows={e["id"]:e for e in ns["P"]}
     return rows,ns["base"],ns["bonus"],ns["key"]
+# Verified classification corrections, applied only in this staging simulation.
+# Do not alter source catalogue or earned rarity registry.
+REVIEW_TYPES={
+    "w102099277":("eglise","culte"),
+    "w52469222":("fontaine",None),
+    "w72937686":("monument",None),
+}
+def ordinary_war_name(name):
+    import unicodedata
+    n=" ".join(unicodedata.normalize("NFKC",name).casefold().split())
+    return any(n==v or n.startswith(v+" ") for v in ("monument aux morts","monument des morts","monument aux victimes de la guerre"))
 def memorial_bonus(p,type_base):
     return int(p.get("t2")=="memorial" and p.get("c") in ("monument","curiosite","site") and type_base(p)==0 and (p.get("sl") or 0)>=3)
 def memorial_tests():
@@ -99,6 +110,9 @@ def memorial_tests():
     assert not memorial_bonus({**p,"c":"tour"},base)
     assert not memorial_bonus({**p,"t2":"sculpture"},base)
     assert not memorial_bonus(p,lambda p:0.5)
+    assert ordinary_war_name("Monument aux Morts du 20 Août 1949")
+    assert ordinary_war_name("MONUMENT AUX MORTS")
+    assert not ordinary_war_name("Ossuaire de Douaumont")
 def classify_new(p,old,limited=False):
     floor=1 if (significant_summit(p) if limited else summit(p)) else 0
     historical=max(old,floor)
@@ -149,10 +163,9 @@ def main():
     remarkable=set([k for k in reranked if k not in exceptional and changed_scores[k]>=2][:int(len(ids)*.20)])
     ranked={k:max(2 if k in exceptional else 1 if k in remarkable else 0,int(qualified_summit(source[k]))) for k in ids}
     prev=maps["historical_qualified_summit"];cand=maps["historical_qualified_memorial"]
-    ordinary=re.compile(r"^(?:monument aux morts|monument des morts|monument aux victimes de la guerre)(?:\\s|$)",re.I)
-    ordinary_ids=[k for k in ids if source[k].get("t2")=="memorial" and ordinary.search(source[k]["n"])]
+    ordinary_ids=[k for k in ids if source[k].get("t2")=="memorial" and ordinary_war_name(source[k]["n"])]
     def memrow(k):
-        p=source[k];return {"id":k,"name":p["n"],"category":p.get("c"),"subtype":p.get("t2"),"sl":p.get("sl",0),"mh":p.get("mh",0),"wd":p.get("wd"),"score_before":scored[k]["sc"],"score_after":changed_scores[k],"before":L[prev[k]],"after":L[cand[k]],"capped_after":L[ranked[k]],"ordinary_name":bool(ordinary.search(p["n"]))}
+        p=source[k];return {"id":k,"name":p["n"],"category":p.get("c"),"subtype":p.get("t2"),"sl":p.get("sl",0),"mh":p.get("mh",0),"wd":p.get("wd"),"score_before":scored[k]["sc"],"score_after":changed_scores[k],"before":L[prev[k]],"after":L[cand[k]],"capped_after":L[ranked[k]],"ordinary_name":ordinary_war_name(p["n"])}
     promoted=[k for k in ids if cand[k]>prev[k]]
     touched_set=set(touched);ordinary_set=set(ordinary_ids)
     assert all(k in touched for k in promoted)
@@ -162,6 +175,25 @@ def main():
     print("APLUSPLUS_MEMORIAL_NATIONAL",json.dumps(memorial_report,ensure_ascii=False),flush=True)
     for k in promoted:print("APLUSPLUS_MEMORIAL_PROMOTION",json.dumps(memrow(k),ensure_ascii=False),flush=True)
     write(a.out/"memorial-score-changes.json",[memrow(k) for k in touched])
+    # Third variant: rectify verified source subtypes, rerun the same national
+    # thresholds locally, and retain every historical assignment.
+    reviewed=dict(cand)
+    type_review=[]
+    for k,(category,subtype) in REVIEW_TYPES.items():
+        p=source[k];assert p.get("t2")=="memorial"
+        revised={**p,"c":category,"t2":subtype}
+        score=round(type_base(revised)+bonus(revised)+memorial_bonus(revised,type_base),3)
+        reviewed[k]=max(prev[k],2 if score>=4.25 and not scored[k]["gen"] else 1 if score>=2 else 0)
+        row={"id":k,"name":p["n"],"oldCategory":p["c"],"oldSubtype":p.get("t2"),"newCategory":category,"newSubtype":subtype,"historicalScore":scored[k]["sc"],"reviewedScore":score,"previousCandidate":L[cand[k]],"reviewedRarity":L[reviewed[k]]}
+        type_review.append(row);print("APLUSPLUS_TYPE_REVIEW",json.dumps(row,ensure_ascii=False),flush=True)
+    maps["historical_qualified_memorial_reviewed"]=reviewed
+    assert all(reviewed[k]>=prev[k] for k in ids)
+    # All newly promoted names with a war memorial label are listed, not
+    # automatically rejected: nationally significant sites need manual review.
+    memorial_report["reviewed_types"]=type_review
+    memorial_report["war_name_promotions_manual_review"]=[memrow(k) for k in promoted if ordinary_war_name(source[k]["n"])]
+    memorial_report["reviewed_promotions"]=sum(reviewed[k]>prev[k] for k in ids)
+    print("APLUSPLUS_MEMORIAL_REVIEW",json.dumps({k:memorial_report[k] for k in ("reviewed_types","war_name_promotions_manual_review","reviewed_promotions")},ensure_ascii=False),flush=True)
     national=summarize(ids,maps,source)
     print("APLUSPLUS_NATIONAL",json.dumps(national,ensure_ascii=False),flush=True)
     # All municipal coordinates are fixed independently before local outcomes.
