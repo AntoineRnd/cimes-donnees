@@ -3,7 +3,8 @@ on:
   push:
     branches: [essai-cw5-exclusions-osm]
     paths:
-      - 'scripts/atlas_walk_cw5_exclusion_diagnostic.py'
+      - 'scripts/atlas_walk_cw5_exclusion*.py'
+      - 'scripts/cw5-exclusion-probes.json'
       - '.github/workflows/atlas-cw5-exclusion-diagnostic.yml'
   workflow_dispatch:
 permissions:
@@ -24,3 +25,39 @@ jobs:
       - run: |
           python scripts/atlas_walk_graph.py --selftest
           python scripts/atlas_walk_cw5_exclusion_diagnostic.py --selftest
+          python -m py_compile scripts/atlas_walk_cw5_exclusion_batch.py
+  pinned-source:
+    needs: targeted
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cw5-real-exclusions]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      OSM_SNAPSHOT: france-261201.osm.pbf
+      SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Install local diagnostic dependencies
+        run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool
+          python -m pip install 'osmium>=4,<5'
+      - name: Fetch exact source once (no retries or newer snapshot)
+        run: |
+          mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
+          cd /tmp/cw5-source
+          curl -fL --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize 10000000000 -o "$OSM_SNAPSHOT" "https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-exclusions/source-info.txt
+      - name: Extract and analyse fixed public audit probes
+        run: |
+          python scripts/atlas_walk_cw5_exclusion_batch.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-exclusion-probes.json --out /tmp/cw5-exclusions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-pinned-source-exclusions-not-certified
+          path: /tmp/cw5-exclusions/
+          retention-days: 7
+          if-no-files-found: warn

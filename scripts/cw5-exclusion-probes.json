@@ -1,0 +1,135 @@
+{
+  "audit_run": 49026277509,
+  "source_snapshot": "france-261201.osm.pbf",
+  "source_sha256": "bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a",
+  "cases": [
+    {
+      "id": "paris-centre",
+      "center": [
+        48.8589,
+        2.347
+      ],
+      "previous": "albums"
+    },
+    {
+      "id": "quimper-centre",
+      "center": [
+        47.9982,
+        -4.0972
+      ],
+      "previous": "no-albums"
+    },
+    {
+      "id": "voves-centre",
+      "center": [
+        48.2714,
+        1.5995
+      ],
+      "previous": "no-albums"
+    },
+    {
+      "id": "besayes-centre",
+      "center": [
+        44.9687,
+        5.0902
+      ],
+      "previous": "albums"
+    },
+    {
+      "id": "saint-nizier-le-bouchoux",
+      "center": [
+        46.4549,
+        5.1716
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "freyssenet",
+      "center": [
+        44.6881,
+        4.5466
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "montagny-les-beaune",
+      "center": [
+        46.9845,
+        4.8536
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "malons-et-elze",
+      "center": [
+        44.4221,
+        4.0197
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "jans",
+      "center": [
+        47.6254,
+        -1.6023
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "jausiers",
+      "center": [
+        44.3795,
+        6.7745
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "paris-decentre",
+      "center": [
+        48.88249410498325,
+        2.3266995222795015
+      ],
+      "previous": "no-albums"
+    },
+    {
+      "id": "quimper-decentre",
+      "center": [
+        48.023496017252704,
+        -4.111831956010531
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "voves-decentre",
+      "center": [
+        48.26330550520827,
+        1.5832049717072796
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "freyssenet-decentre",
+      "center": [
+        44.69294835636243,
+        4.557298324142189
+      ],
+      "previous": "no-segment-within-100m"
+    },
+    {
+      "id": "saint-germain-chassenay-decentre",
+      "center": [
+        46.77407257791995,
+        3.392622181544552
+      ],
+      "previous": "no-albums"
+    },
+    {
+      "id": "aubigne-decentre",
+      "center": [
+        46.02980820468789,
+        -0.14285270284654536
+      ],
+      "previous": "no-segment-within-100m"
+    }
+  ]
+}
