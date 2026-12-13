@@ -1,0 +1,78 @@
+name: CIMES prepare immutable Atlas V1 delivery (test branch only)
+on:
+  push:
+    branches: [essai-raretes-v1-delivery]
+    paths: [.github/workflows/rarete-v1-delivery.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: rarete-v1-delivery
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: essai-raretes-v1-delivery
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-rarity-V1-consolidated-not-live
+          run-id: 49169713522
+          github-token: ${{ github.token }}
+          path: /tmp/qualified
+      - name: Verify the qualified snapshot and generate versioned public Atlas files
+        run: |
+          python3 - <<'PY'
+          import json,hashlib,pathlib,collections
+          def read(p):return json.loads(p.read_text())
+          def digest(o):return hashlib.sha256(json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          def write(p,o):p.write_text(json.dumps(o,ensure_ascii=False,separators=(',',':'))+'\n')
+          root=pathlib.Path('/tmp/qualified')
+          def find(n):
+              paths=list(root.rglob(n));assert len(paths)==1,(n,paths)
+              return paths[0]
+          q=read(find('release-qualification.json'));assert q['dataQualified'] and all(q['gates'].values())
+          rarity=read(find('rarity-consolidated-not-live.json'))
+          aliases=read(find('summit-aliases.json'))
+          overrides=read(find('canonical-summit-overrides.json'))
+          assert digest(rarity)=='82263f089ca04965e8cf092278ecbea5b08501736d07af08c996f66aa1beb1c1'
+          assert digest(aliases)=='a0afe18d4d6c030abf5cf5818f6d37c9c9241304419e7006f9ce9584df6e8ec1'
+          assert len(rarity)==181727 and len(aliases)==14 and len(overrides)==13
+          assert set(aliases).isdisjoint(rarity) and set(aliases.values())==set(overrides)<=set(rarity)
+          assert rarity['n26862743']=='exceptionnelle'
+          tiers={'classique':0,'remarquable':1,'exceptionnelle':2}
+          out=pathlib.Path('atlas-v1-delivery');out.mkdir(exist_ok=True)
+          shards=out/'shards';shards.mkdir(exist_ok=True)
+          def shard(k):
+              h=2166136261
+              for ch in k:h=((h^ord(ch))*16777619)&0xffffffff
+              return format(h&255,'02x')
+          parts=collections.defaultdict(dict)
+          for k,v in rarity.items():parts[shard(k)][k]=tiers[v]
+          assert len(parts)==256
+          meta={}
+          for k,v in sorted(parts.items()):
+              write(shards/(k+'.json'),v);meta[k]={'sha256':digest(v),'count':len(v)}
+          rebuilt={k:v for path in shards.glob('*.json') for k,v in read(path).items()}
+          assert len(rebuilt)==181727 and rebuilt=={k:tiers[v] for k,v in rarity.items()}
+          write(out/'aliases.json',aliases)
+          write(out/'canonical-overrides.json',overrides)
+          write(out/'manifest.json',{'schema':1,'status':'qualified-data-test-only','sourceRun':49169713522,'raritySha256':digest(rarity),'aliasSha256':digest(aliases),'overrideSha256':digest(overrides),'counts':q['consolidation']['counts'],'shards':meta,'deploymentReady':False,'publication':False})
+          print('ATLAS_V1_DELIVERY',len(rebuilt),len(aliases),len(overrides),digest(rarity))
+          PY
+      - name: Commit only test delivery package
+        run: |
+          git config user.name "CIMES staging automation"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add atlas-v1-delivery
+          if git diff --cached --quiet; then echo "Already staged"; else git commit -m "Stage qualified Atlas V1 shards and canonical aliases"; fi
+          git push origin HEAD:refs/heads/essai-raretes-v1-delivery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-v1-delivery-test-only
+          path: atlas-v1-delivery
+          retention-days: 90
