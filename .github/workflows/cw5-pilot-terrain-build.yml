@@ -1,0 +1,200 @@
+name: CW5 pilot terrain acquisition and staged graph build
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - .github/workflows/cw5-pilot-terrain-build.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-pilot-terrain-build
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+  MANIFEST_SHA: 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687
+  PLAN_SHA: d436b6609b8008006a704c52752f758958218782e7e202be28ce49890f1c9f28
+  CATALOGUE_SHA: c5fe684ba97e2607b8fba6da49b236f182834879
+  SEED_SHA: f8269f37bf2b0a43fda75d16cccf8d1026cab0c87df9c892955d5a31735ee67a
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-demand
+      - name: Merge authenticated demand and preserve fixed summit inventory
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-terrain
+          PYTHONPATH=scripts python - <<'PY'
+          import json,pathlib,sqlite3
+          from atlas_walk_cw5_terrain_r2 import sha
+          root=pathlib.Path('/tmp/cw5-demand')
+          out=pathlib.Path('/tmp/cw5-terrain')
+          expected={'g90_11':'320b22e39d52ec63350f1ea3bc88e7d15e98c0e28fddef46a27a4127df58ab07','g96_3':'cfbdf32f21d691bdee43b3faccb4ffecb791298609c18567c6a9ead0f843495d','g97_4':'0115cd043bdb0e14ed951da2dcb0d11b16f3068181b1a067b4ae7ec9b48591dc'}
+          inventory={};points=set()
+          for shard,digest in expected.items():
+              p=root/f'CW5-national-shard-pilot-{shard}-not-certified'
+              report=json.loads((p/'report.json').read_text())
+              assert report['shard']==shard and sha(p/'demand.sqlite')==report['demandSha256']==digest
+              with sqlite3.connect((p/'demand.sqlite').resolve().as_uri()+'?mode=ro',uri=True) as db:
+                  assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+                  rows=set(db.execute('select lat,lon from demand'))
+              assert len(rows)==report['demandCoordinates']
+              points.update(rows)
+              statuses=json.loads((p/'stage/summit-status.json').read_text())
+              assert len(statuses)==report['summits']
+              inventory[shard]=statuses
+          assert len(points)==18261
+          assert len({k for rows in inventory.values() for k in rows})==sum(map(len,inventory.values()))==305
+          with sqlite3.connect(out/'demand.sqlite') as db:
+              db.execute('CREATE TABLE demand (lat INTEGER, lon INTEGER, PRIMARY KEY(lat,lon))')
+              db.executemany('INSERT INTO demand VALUES (?,?)',sorted(points))
+          (out/'inventory.json').write_text(json.dumps(inventory,sort_keys=True))
+          print('CW5_MERGED_DEMAND',len(points))
+          PY
+      - name: Restore seed and fetch only missing public terrain samples
+        run: |
+          set -euo pipefail
+          python scripts/atlas_walk_cw5_terrain_r2.py restore --db /tmp/cw5-terrain/terrain.sqlite --sha "$SEED_SHA"
+          python -u scripts/atlas_walk_cw5_national_candidate.py acquire --db /tmp/cw5-terrain/terrain.sqlite --demand /tmp/cw5-terrain/demand.sqlite
+      - name: Measure coverage and persist immutable private terrain snapshot
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import json,pathlib,sqlite3
+          from atlas_walk_cw5_terrain_cache import MODEL
+          from atlas_walk_cw5_terrain_r2 import upload,sha
+          p=pathlib.Path('/tmp/cw5-terrain')
+          with sqlite3.connect(p/'demand.sqlite') as db:
+              db.execute('ATTACH DATABASE ? AS cache',(str(p/'terrain.sqlite'),))
+              missing=db.execute('SELECT count(*) FROM demand d LEFT JOIN cache.terrain t ON t.lat=d.lat AND t.lon=d.lon AND t.model=? WHERE t.z IS NULL',(MODEL,)).fetchone()[0]
+          report={'status':'pilot-terrain-not-certified','requested':18261,'missing':missing,'snapshot':upload(p/'terrain.sqlite'),'demandSha256':sha(p/'demand.sqlite')}
+          (p/'snapshot.json').write_text(json.dumps(report,indent=2))
+          print('CW5_PILOT_TERRAIN_COVERAGE',json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-terrain/
+          if-no-files-found: warn
+          retention-days: 90
+  build:
+    needs: acquire
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [g90_11, g96_3, g97_4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-terrain
+      - name: Restore verified regional input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-frozen /tmp/cw5-built
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/cw5-frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/cw5-frozen
+          echo "$PLAN_SHA  /tmp/cw5-frozen/shard-plan.json" | sha256sum -c -
+          echo "$MANIFEST_SHA  /tmp/cw5-frozen/regional-sources.json" | sha256sum -c -
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/cw5-frozen/regional-sources.json --manifest-sha "$MANIFEST_SHA" --shard "$SHARD" --target /tmp/region.osm.pbf
+      - name: Build staged graphs offline and verify unchanged summit inventory
+        run: |
+          set -euo pipefail
+          terrain_sha=$(python -c 'import json;print(json.load(open("/tmp/cw5-terrain/snapshot.json"))["snapshot"]["sha256"])')
+          python scripts/atlas_walk_cw5_national_candidate.py build --plan /tmp/cw5-frozen/shard-plan.json --source /tmp/region.osm.pbf --source-sha "$SOURCE_SHA" --regional-manifest /tmp/cw5-frozen/regional-sources.json --regional-manifest-sha "$MANIFEST_SHA" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --catalogue-commit "$CATALOGUE_SHA" --shard "$SHARD" --db /tmp/cw5-terrain/terrain.sqlite --terrain-sha "$terrain_sha" --out /tmp/cw5-built
+          python - <<'PY'
+          import json,os,pathlib,collections
+          p=pathlib.Path('/tmp/cw5-built')
+          statuses=json.loads((p/'summit-status.json').read_text())
+          previous=json.load(open('/tmp/cw5-terrain/inventory.json'))[os.environ['SHARD']]
+          assert set(statuses)==set(previous)
+          assert set(statuses.values())<={'qualified','no-path','access-excluded','altitude-missing'}
+          print('CW5_PILOT_BUILD',json.dumps({'shard':os.environ['SHARD'],'summits':len(statuses),'counts':dict(collections.Counter(statuses.values())),'packs':len(list(p.glob('*.cwp')))}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-pilot-built-${{ matrix.shard }}-not-certified
+          path: /tmp/cw5-built/
+          if-no-files-found: warn
+          retention-days: 30
+  gate:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-pilot-built-*-not-certified
+          path: /tmp/cw5-built
+      - run: |
+          PYTHONPATH=scripts python - <<'PY'
+          import json,pathlib,hashlib
+          from atlas_walk_cw5_terrain_cache import gate
+          p=pathlib.Path('/tmp/cw5-built')
+          statuses={};packs=set()
+          for shard in ('g90_11','g96_3','g97_4'):
+              d=p/f'CW5-pilot-built-{shard}-not-certified'
+              rows=json.loads((d/'summit-status.json').read_text())
+              assert not (set(rows)&set(statuses));statuses.update(rows)
+              m=json.loads((d/'manifest.json').read_text())
+              assert m['schema']==5 and m['report']['source_scope']=='national staged shard; not live'
+              assert not (set(m['packs'])&packs);packs.update(m['packs'])
+              for owner,entry in m['packs'].items():
+                  f=d/(owner+'.cwp')
+                  assert f.is_file() and f.stat().st_size==entry['bytes']
+          assert len(statuses)==305
+          result=gate(statuses)
+          print('CW5_PILOT_ALTITUDE_GATE',json.dumps({**result,'packs':len(packs),'status':'pilot-only-not-certified'}))
+          assert result['passes'],'Pilot altitude gate failed; inspect missing and retry only missing samples'
+          PY
