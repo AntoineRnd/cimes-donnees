@@ -8,9 +8,11 @@ import rasterio
 from rasterio.windows import from_bounds
 from functools import lru_cache
 from rarete_aplusplus_comparison import BASE,historical_scores,memorial_bonus,REVIEW_TYPES,FIXED
-from rarete_atlas_staging import load,digest,write
+from rarete_atlas_staging import load,digest,write,global_geometry,global_matches
 from rarete_territoriale_simulation import L,distance,summit
 from rarete_nature_direct_audit import family,protection_increment
+from shapely.geometry import Point
+import re,unicodedata
 BUCKET="https://copernicus-dem-90m.s3.amazonaws.com/"
 def tile_name(y,x):
     return f"Copernicus_DSM_COG_30_{'N' if y>=0 else 'S'}{abs(y):02d}_00_{'E' if x>=0 else 'W'}{abs(x):03d}_00_DEM"
@@ -81,7 +83,7 @@ def tests():
     assert tile_name(45,5)=="Copernicus_DSM_COG_30_N45_00_E005_00_DEM"
 def main():
     tests()
-    a=argparse.ArgumentParser();a.add_argument("--nature",type=pathlib.Path,required=True);a.add_argument("--candidate",type=pathlib.Path,required=True);a.add_argument("--out",type=pathlib.Path,required=True);a.add_argument("--tiles",type=pathlib.Path,required=True);a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("--nature",type=pathlib.Path,required=True);a.add_argument("--candidate",type=pathlib.Path,required=True);a.add_argument("--out",type=pathlib.Path,required=True);a.add_argument("--tiles",type=pathlib.Path,required=True);a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a.add_argument("--cached-relief",type=pathlib.Path);a.add_argument("--massif-xlsx",type=pathlib.Path);a=a.parse_args()
     a.out.mkdir(parents=True,exist_ok=True)
     source,_,_,conflicts=load(a.source);assert not conflicts
     base=json.loads((a.source/"rarete/rarete-par-lieu-corrigee.json").read_text());assert digest(base)==BASE
@@ -117,20 +119,45 @@ def main():
     print("CIMES_WIKIDATA_TRANSITIONS",json.dumps({"up":up,"down":down,"transitions":dict(transitions)},ensure_ascii=False),flush=True)
     print("CIMES_DIRECT_PROTECTION_FUNNEL",json.dumps(direct_funnel),flush=True)
     for r in review:print("CIMES_WIKIDATA_REVIEW",json.dumps(r,ensure_ascii=False),flush=True)
-    terrain=Terrain(a.tiles)
+    terrain=None if a.cached_relief else Terrain(a.tiles)
     peaks=[k for k in sorted(before) if summit(source[k])]
     assert len(peaks)==22782
     # Spatial sort minimizes raster reloading. Cache results as a reusable artifact.
     peaks.sort(key=lambda k:(math.floor(source[k]["lat"]),math.floor(source[k]["lon"]),source[k]["lat"],source[k]["lon"]))
-    measured={}
-    for i,k in enumerate(peaks):
-        measured[k]=terrain.measure(source[k])
-        if (i+1)%1000==0:
-            write(a.out/"relief-cache.json",measured)
-            print("CIMES_RELIEF_PROGRESS",i+1,"/",len(peaks),flush=True)
+    if a.cached_relief:
+        measured=json.loads(a.cached_relief.read_text())
+        assert set(measured)==set(peaks)
+        provenance={"model":"Copernicus DEM GLO-90 COG","reusedCacheSha256":hashlib.sha256(a.cached_relief.read_bytes()).hexdigest()}
+    else:
+        measured={}
+        for i,k in enumerate(peaks):
+            measured[k]=terrain.measure(source[k])
+            if (i+1)%1000==0:
+                write(a.out/"relief-cache.json",measured)
+                print("CIMES_RELIEF_PROGRESS",i+1,"/",len(peaks),flush=True)
+        provenance={"model":"Copernicus DEM GLO-90 COG","source":BUCKET,"tilesSha256":terrain.hashes,"missingTiles":terrain.failed}
+    # Cached old relief is center-minus-minimum, rounded to 0.1m. Preserve
+    # zero as an ambiguous lower bound when the center was below all samples.
+    elevation_sources=collections.Counter();discrepancies=[]
+    for k in peaks:
+        m=measured[k]
+        if m["status"]!="ok":continue
+        raw=source[k].get("ele")
+        try:ele=float(raw) if raw is not None else None
+        except (TypeError,ValueError):ele=None
+        if ele is not None and math.isfinite(ele) and -100<=ele<=5000 and abs(ele-m["center"])<=300:
+            for r in (2,3):
+                old=m[f"relief{r}km"]
+                m[f"relief{r}km"]=round(max(0,ele-m["center"]+old),1) if old>0 else 0
+            elevation_sources["catalogue-ele"]+=1
+        else:
+            elevation_sources["DEM-center"]+=1
+            if ele is not None:discrepancies.append({"id":k,"name":source[k]["n"],"ele":ele,"dem":m["center"]})
     write(a.out/"relief-cache.json",measured)
-    write(a.out/"terrain-provenance.json",{"model":"Copernicus DEM GLO-90 COG","source":BUCKET,"tilesSha256":terrain.hashes,"missingTiles":terrain.failed})
-    variants={"r2_300_600":(2000,300,600),"r3_300_600":(3000,300,600),"r2_500_1000":(2000,500,1000),"r3_500_1000":(3000,500,1000)}
+    write(a.out/"terrain-provenance.json",provenance)
+    write(a.out/"elevation-review.json",{"sources":dict(elevation_sources),"discrepancies":discrepancies})
+    print("CIMES_ELEVATION_SOURCES",json.dumps(dict(elevation_sources)),flush=True)
+    variants={"r2_300_600":(2000,300,600),"r3_300_600":(3000,300,600),"r2_500_1000":(2000,500,1000),"r3_500_1000":(3000,500,1000),"r2_800_1400":(2000,800,1400),"r2_1000_1500":(2000,1000,1500)}
     maps={label:dict(direct) for label in variants};rows=[]
     for k in peaks:
         m=measured[k];p=dict(source[k])
@@ -162,7 +189,37 @@ def main():
             promotions=[r for r in rows if r["variant"]==label and r["id"] in local and r["after"]=="exceptionnelle"]
             areas[city]["variants"][label]={"counts":summary(local,maps[label]),"peaksMeasured":len(local_peaks),"peaksAboveLowerThreshold":above,"newExceptionals":promotions}
     groups={f:[k for k in before if family(source[k])==f] for f in ("nature","sommets-cols","patrimoine","autres")}
-    report={"status":"sensitivity-not-live","directFunnel":direct_funnel,"wikidataTransitions":{"up":up,"down":down,"transitions":dict(transitions)},"measured":sum(v["status"]=="ok" for v in measured.values()),"summits":len(peaks),"national":{label:summary(before,m) for label,m in maps.items()},"families":{label:{f:summary(ids,m) for f,ids in groups.items()} for label,m in maps.items()},"areas":areas,"limitations":["GLO-90 surface relief, not prominence or route ascent; no access guarantee.","Direct protection only; official geometry results must be merged before combined final scoring.","Missing DEM is unknown, not zero; no bonus from unknown values.","Saint-Véran and Biviers centers approximate; geodesic 12 km.","No publication."]}
+    massifs={}
+    if a.massif_xlsx:
+        import pandas as pd
+        sheets=pd.read_excel(a.massif_xlsx,sheet_name=None,header=None,dtype=str)
+        from rarete_nature_direct_audit import norm
+        names={"alpes":"Alpes","massif central":"Massif central","pyrenees":"Pyrénées","jura":"Jura","vosges":"Vosges","massif jurassien":"Jura","massif vosgien":"Vosges","corse":"Corse"}
+        mapping={}
+        for sheet,frame in sheets.items():
+            for row in frame.itertuples(index=False,name=None):
+                values=[str(v).strip() for v in row if pd.notna(v)]
+                codes=[v.zfill(5) for v in values if re.fullmatch(r"(?:[0-9]{4,5}|2[AB][0-9]{3})",v)]
+                labels={names[norm(v)] for v in values if norm(v) in names}
+                if len(codes)==1 and len(labels)==1:
+                    code=codes[0];label=next(iter(labels))
+                    if code in mapping and mapping[code]!=label:raise ValueError("Massif code conflict")
+                    mapping[code]=label
+        print("CIMES_MASSIF_MAPPING",json.dumps({"rows":len(mapping),"groups":dict(collections.Counter(mapping.values()))}),flush=True)
+        assert len(mapping)>3000 and set(mapping.values())>={"Alpes","Pyrénées","Massif central","Vosges","Jura"}
+        tree,shapes,codes=global_geometry(a.source)
+        groups_massif=collections.defaultdict(list)
+        for k in peaks:
+            p=source[k];hits=global_matches(Point(p["lon"],p["lat"]),tree,codes)
+            name=mapping.get(hits[0],"Hors périmètre / non rattaché") if len(hits)==1 else "Non résolu"
+            groups_massif[name].append(k)
+        for name,ids in groups_massif.items():
+            massifs[name]={}
+            for label,(radius,lo,hi) in variants.items():
+                known=[k for k in ids if measured[k]["status"]=="ok"]
+                massifs[name][label]={"rarity":summary(ids,maps[label]),"measured":len(known),"bonusPositive":sum(measured[k][f"relief{radius//1000}km"]>=lo for k in known),"bonusFull":sum(measured[k][f"relief{radius//1000}km"]>=hi for k in known)}
+        print("CIMES_RELIEF_MASSIFS",json.dumps(massifs,ensure_ascii=False),flush=True)
+    report={"massifs":massifs,"elevationSources":dict(elevation_sources),"status":"sensitivity-not-live","directFunnel":direct_funnel,"wikidataTransitions":{"up":up,"down":down,"transitions":dict(transitions)},"measured":sum(v["status"]=="ok" for v in measured.values()),"summits":len(peaks),"national":{label:summary(before,m) for label,m in maps.items()},"families":{label:{f:summary(ids,m) for f,ids in groups.items()} for label,m in maps.items()},"areas":areas,"limitations":["GLO-90 surface relief, not prominence or route ascent; no access guarantee.","Direct protection only; official geometry results must be merged before combined final scoring.","Missing DEM is unknown, not zero; no bonus from unknown values.","Saint-Véran and Biviers centers approximate; geodesic 12 km.","No publication."]}
     write(a.out/"report.json",report);write(a.out/"relief-promotions.json",rows)
     print("CIMES_RELIEF_NATIONAL",json.dumps({k:report[k] for k in ("measured","summits","national","families")},ensure_ascii=False),flush=True)
     for city,v in areas.items():print("CIMES_RELIEF_LOCAL",json.dumps({"city":city,**v},ensure_ascii=False),flush=True)
