@@ -118,5 +118,13 @@ def selftest():
     park={**p,"c":"parc","poly":[[45.0003,5.0001],[45.0003,5.0003],[45.0005,5.0003],[45.0005,5.0001]]}
     assert witness(park,ed,ns,ed,{1:1,2:2},{1:0,2:0},key((p["lat"],p["lon"])),key)[0] is None
     assert witness({**p,"c":"sommet"},ed,ns,ed,{1:1,2:2},{1:0,2:0},key((p["lat"],p["lon"])),key)[0] is None
-    print("CW5 discovery witness: directed chain, paired anchors, park rejection and summit fail-closed passed")
+    # Two distinct parallel entrances on opposite sides, no invented connector.
+    ns={1:(45.00045,5.0000),2:(45.00045,5.0004),3:(44.99995,5.0000),4:(44.99995,5.0004)}
+    ed={(1,2,1):32,(3,4,1):32};ow={n:n for n in ns};inner={n:0 for n in ns}
+    one,_=witness(p,ed,ns,ed,ow,inner,key((p["lat"],p["lon"])),key)
+    multi,_=witness(p,ed,ns,ed,ow,inner,key((p["lat"],p["lon"])),key,3)
+    assert multi[:6]==one and multi[6]
+    for arr,dep,meta in [multi[3:6]]+multi[6]:
+        assert (arr[0][0],dep[-1][0]) in ((1,2),(3,4))
+    print("CW5 discovery witness: directed chain, paired anchors, park rejection, summit fail-closed and distinct sides passed")
 if __name__=="__main__":selftest()
