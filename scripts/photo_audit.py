@@ -121,7 +121,7 @@ for path in paths:
         places.setdefault(str(p['id']),p)
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
-queue=sorted(places.values(),key=lambda p:(not bool(p.get('img')),str(p['id'])))
+queue=sorted(places.values(),key=lambda p:(bool(p.get('img')),str(p['id'])))
 for p in queue[a.offset:a.offset+a.limit]:
     candidates=search(p)
     rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
@@ -133,6 +133,10 @@ report['places_priority_review']=sum(any(c.get('quality')=='priority_review' for
 report['existing_audited']=sum(bool(r['existing']) for r in rows)
 report['existing_with_licensed_candidate']=sum(any('existing' in c.get('sources',[]) for c in r['candidates']) for r in rows if r['existing'])
 report['new_priority_places']=sum(not r['existing'] and any(c.get('quality')=='priority_review' for c in r['candidates']) for r in rows)
+report['missing_audited']=sum(not r['existing'] for r in rows)
+report['missing_with_review_candidates']=sum(not r['existing'] and any(c.get('quality') in ('priority_review','review') for c in r['candidates']) for r in rows)
+report['missing_with_weak_only']=sum(not r['existing'] and any(c.get('quality')=='weak' for c in r['candidates']) and not any(c.get('quality') in ('priority_review','review') for c in r['candidates']) for r in rows)
+report['missing_without_candidates']=sum(not r['existing'] and not r['candidates'] for r in rows)
 report['offset']=a.offset
 report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
