@@ -8,6 +8,7 @@ P.add_argument('--national',action='store_true')
 P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
 P.add_argument('--offset',type=int,default=0)
+P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
@@ -42,13 +43,20 @@ def classify(p, file, sources, metadata):
     if p.get('c') in ('monument','curiosite','fontaine') and exact and re.search(r'\b(statue|sculpture|plaque commemorative)\b',title):
         secondary_hit=bool(re.search(secondary.replace('|statue|sculpture','').replace('|plaque commemorative',''),title))
     if secondary_hit:
-        return 'reject'
+        # A construction or obstructed view can still be a useful fallback.
+        if re.search(r'\b(travaux|chantier|construction site|scaffolding|echafaudage|parking|stationnement)\b',title) and (direct or (exact and both)):
+            return 'review'
+        return 'weak'
     suspect=bool(re.search(r'\b(logo|blason|carte|map|portrait|plan cadastral|coat of arms|flag|drapeau|gravure|dessin|painting|illustration|interieur|interior)\b',depiction))
     # A homonymous building must not be used for a natural landmark.
     if p.get('f') in ('cime','nature') and re.search(r'\b(mairie|hotel de ville|eglise|church|town hall|chapelle)\b',title):
         suspect=True
     if suspect:
-        return 'reject'
+        # Illustrations/interiors are candidates for review, not automatic exclusions.
+        # A mismatch between natural landmark and building remains an identity warning.
+        if p.get('f') in ('cime','nature') and re.search(r'\b(mairie|hotel de ville|eglise|church|town hall|chapelle)\b',title):
+            return 'reject'
+        return 'review' if direct or (exact and both) else 'weak'
     if exact and both:
         return 'priority_review'
     if direct and exact:
@@ -89,11 +97,11 @@ def search(p):
             md=ii.get('extmetadata',{})
             lic=md.get('LicenseShortName',{}).get('value','')
             artist=md.get('Artist',{}).get('value','')
-            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
+            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=150 and artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
                 file=page['title'].removeprefix('File:')
                 sources=results.get(file,[])
                 quality=classify(p,file,sources,md)
-                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
@@ -106,6 +114,7 @@ for path in paths:
     if path.name=='index.json':continue
     for p in json.loads(path.read_text()).get('elements',[]):
         if a.grenoble and distance(p)>10:continue
+        if a.name and norm(a.name).strip() not in norm(p.get('n','')):continue
         places.setdefault(str(p['id']),p)
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
