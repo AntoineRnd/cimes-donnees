@@ -6,7 +6,34 @@ import atlas_walk_graph as graph
 from atlas_walk_corridor_audit import dijkstra
 from atlas_walk_cw5_discovery_audit import ROOT,site_bounds
 
-def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approaches=1,terrain_cache=None,grade_unknown=()):
+class ReciprocalComponents:
+    """Camp-independent sufficient evidence of a shared exterior network.
+    Only actual reciprocal compact links, no spatial or invented connection.
+    Lazy component discovery; length and bounding box cached once per component."""
+    def __init__(self,nodes,adj):
+        self.nodes=nodes;self.adj=adj;self.ids={};self.stats={}
+    def component(self,start):
+        if start in self.ids:return self.ids[start]
+        label=start;stack=[start];self.ids[start]=label
+        lat,lon=self.nodes[start];south=north=lat;west=east=lon;length=0
+        while stack:
+            a=stack.pop();lat,lon=self.nodes[a]
+            south=min(south,lat);north=max(north,lat);west=min(west,lon);east=max(east,lon)
+            for b,w in self.adj.get(a,{}).items():
+                if a==b or self.adj.get(b,{}).get(a)!=w:continue
+                if a<b:length+=w
+                if b not in self.ids:self.ids[b]=label;stack.append(b)
+        self.stats[label]=(length,(west,south,east,north))
+        return label
+    def exterior(self,anchors,bounds):
+        w,s,e,n=bounds;out={}
+        for node,cost in anchors.items():
+            label=self.component(node);length,(x,y,z,u)=self.stats[label]
+            if length>=500 and (x<w or y<s or z>e or u>n):
+                out.setdefault(label,{})[node]=cost
+        return out
+
+def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approaches=1,terrain_cache=None,grade_unknown=(),network=None):
     # Summit certification needs a versioned terrain cache, not live API calls.
     summit=(place.get("t") or place.get("c"))=="sommet"
     if summit and terrain_cache is None:return None,"summit-terrain-pending"
@@ -47,6 +74,14 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
                 if d<=0:links[i][prev]=(length/parts,weight/parts)
             prev=i
     if len(pts)<2:return None,"no-samples"
+    # Use the same real compact graph that will be read by CIMES. Reject
+    # islands before ranking candidate sides; retain only a shared exterior component.
+    if network is not None:
+        entry_components={i:network.exterior(v,(w,s,e,n)) for i,v in arr.items()}
+        exit_components={i:network.exterior(v,(w,s,e,n)) for i,v in dep.items()}
+    else:
+        entry_components={i:{0:v} for i,v in arr.items()}
+        exit_components={i:{0:v} for i,v in dep.items()}
     if summit:
         from atlas_walk_cw5_discovery_audit import terrain
         # Benchmark-only targeted acquisition. Persist exact coordinates and
@@ -55,10 +90,11 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
         queries=[[place["lat"],place["lon"]]]+[pts[i][:2] for i in relevant]
         cache_key=json.dumps(queries,separators=(",",":"))
         saved=terrain_cache.get(place["id"])
-        if saved is None:
+        if saved is None or not saved.get("elevations") or saved["elevations"][0] is None:
             values,source=terrain(queries)
             saved={"queries":queries,"elevations":values,"source":source}
             terrain_cache[place["id"]]=saved
+        print("CW5_SUMMIT_TERRAIN",json.dumps({"id":place["id"],"source":saved["source"],"queries":len(queries),"available":sum(z is not None for z in saved["elevations"]),"summitAvailable":bool(saved["elevations"] and saved["elevations"][0] is not None)}),flush=True)
         if json.dumps(saved["queries"],separators=(",",":"))!=cache_key:return None,"summit-cache-mismatch"
         values=saved["elevations"]
         if len(values)!=len(queries) or values[0] is None:return None,"summit-terrain-unavailable"
@@ -71,7 +107,7 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
     # Choose a single connected witness, independently of any player's camp.
     # A shortest path of at least 20m cannot be manufactured by repeating spurs.
     center=(place["lat"],place["lon"])
-    starts=sorted((i for i in adj if arr[i]),key=lambda i:(graph.length(pts[i][:2],center),i))
+    starts=sorted((i for i in adj if entry_components.get(i)),key=lambda i:(graph.length(pts[i][:2],center),i))
     selected=[];selected_points=[]
     def bearing(i):
         p=pts[i];return math.atan2((p[1]-center[1])*math.cos(math.radians(center[0])),p[0]-center[0])
@@ -81,7 +117,7 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
     for a in starts:
         if selected and not separated(a):continue
         ds=dijkstra(adj,[(a,0)],25)
-        ends=[b for b,v in ds.items() if v>=20 and dep[b]]
+        ends=[b for b,v in ds.items() if v>=20 and entry_components[a].keys() & exit_components.get(b,{}).keys()]
         if not ends:continue
         b=min(ends,key=lambda i:(graph.length(pts[i][:2],center),ds[i],i))
         # Recover an actual shortest directed chain, charging its graph weight
@@ -93,15 +129,17 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
             cur=min(predecessors);chain.append(cur)
         chain.reverse()
         travel=sum(links[u][v][1] for u,v in zip(chain,chain[1:]))
-        arrival=sorted([node,math.ceil(cost+travel)] for node,cost in arr[a].items())
-        departure=sorted([node,cost] for node,cost in dep[b].items())
+        common=entry_components[a].keys() & exit_components[b].keys()
+        label=min(common,key=lambda c:(-network.stats[c][0] if network is not None else 0,min(entry_components[a][c].values())+min(exit_components[b][c].values()),c))
+        arrival=sorted([node,math.ceil(cost+travel)] for node,cost in entry_components[a][label].items())
+        departure=sorted([node,cost] for node,cost in exit_components[b][label].items())
         # Row coordinates remain the exact catalogue point for version checks;
         # witness is a distinct mapped entrance/exit, never a virtual connector.
         meta={"rule":"discovery-witness-v1","sampledMeters":round(ds[b],3),
               "entry":[round(x*1e6) for x in pts[a][:2]],"exit":[round(x*1e6) for x in pts[b][:2]],"sampleCount":len(chain)}
         selected.append([arrival,departure,meta]);selected_points.append(a)
         if len(selected)>=max_approaches:break
-    if not selected:return None,"no-20m-witness"
+    if not selected:return None,"no-exterior-20m-witness" if network is not None else "no-20m-witness"
     row=[place["id"],round(center[0]*1e6),round(center[1]*1e6),*selected[0]]
     if max_approaches>1:row.append(selected[1:])
     return row,"witness"
@@ -126,5 +164,11 @@ def selftest():
     assert multi[:6]==one and multi[6]
     for arr,dep,meta in [multi[3:6]]+multi[6]:
         assert (arr[0][0],dep[-1][0]) in ((1,2),(3,4))
-    print("CW5 discovery witness: directed chain, paired anchors, park rejection, summit fail-closed and distinct sides passed")
+    # A small central island cannot occupy the three slots instead of a
+    # connected external network. The threshold is a conservative graph proof.
+    network=ReciprocalComponents({1:(45,5),2:(45,5.0001),3:(45,5.001),4:(45,5.02)},
+        {1:{2:8},2:{1:8},3:{4:1500},4:{3:1500}})
+    assert network.exterior({1:0},(4.999,44.999,5.002,45.001))=={}
+    assert network.exterior({3:0},(4.999,44.999,5.002,45.001))
+    print("CW5 discovery witness: directed chain, paired anchors, park rejection, summit fail-closed, distinct sides and exterior network passed")
 if __name__=="__main__":selftest()
