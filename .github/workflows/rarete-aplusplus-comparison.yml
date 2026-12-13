@@ -1,0 +1,39 @@
+name: CIMES A++ national rarity and alpine sensitivity
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - scripts/rarete_aplusplus_comparison.py
+      - .github/workflows/rarete-aplusplus-comparison.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-aplusplus-comparison
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aplus-5m-mobile-geometry-not-live
+          run-id: 49096478288
+          github-token: ${{ github.token }}
+          path: /tmp/rarete
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
+      - run: python3 scripts/rarete_aplusplus_comparison.py --territory-delivery /tmp/rarete/delivery-candidate --out /tmp/rarete-aplusplus
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarete-Aplusplus-comparaison-not-live
+          path: /tmp/rarete-aplusplus
+          retention-days: 30
+          if-no-files-found: warn
