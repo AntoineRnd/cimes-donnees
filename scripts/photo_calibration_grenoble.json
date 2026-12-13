@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "source": "photo-audit run 49170312734, user visual review of 14-image Grenoble contact sheet",
+  "date": "2026-12-13",
+  "scope": "visual suitability and preference only; no publication authorization; rights and identity checks remain separate",
+  "unrated_numbers": [
+    1,
+    2,
+    4
+  ],
+  "entries": [
+    {
+      "place_id": "w28696571",
+      "place": "Tour Perret",
+      "review_number": 3,
+      "file": "Tour Perret, Grenoble, abc2.jpg",
+      "visual_feedback": "preferred",
+      "reason": "subject fills the frame; tower prominent"
+    },
+    {
+      "place_id": "a110254832",
+      "place": "Parc Robert Buisson",
+      "review_number": 5,
+      "file": "Le parc Robert Buisson à Échirolles.jpg",
+      "visual_feedback": "preferred",
+      "reason": "very good"
+    },
+    {
+      "place_id": "a191074696",
+      "place": "Parc Géo-Charles",
+      "review_number": 6,
+      "file": "Parc Géo-Charles - Echirolles.JPG",
+      "visual_feedback": "accepted",
+      "reason": "acceptable despite weak matching evidence"
+    },
+    {
+      "place_id": "a255165710",
+      "place": "Parc de l'Ovalie",
+      "review_number": 7,
+      "file": "Parc de l'Ovalie à Sassenage.JPG",
+      "visual_feedback": "preferred",
+      "reason": "very good despite weak matching evidence"
+    },
+    {
+      "place_id": "a144058328",
+      "place": "Parc François Mitterrand",
+      "review_number": 8,
+      "file": "Vue du Parc François-Mitterrand de Seyssins (3).jpg",
+      "visual_feedback": "accepted",
+      "reason": "average but useful fallback"
+    },
+    {
+      "place_id": "a144058328",
+      "place": "Parc François Mitterrand",
+      "review_number": 9,
+      "file": "Vue du Parc François-Mitterrand de Seyssins.jpg",
+      "visual_feedback": "preferred",
+      "reason": "clearly preferred over 08"
+    },
+    {
+      "place_id": "a206184018",
+      "place": "Clos des Capucins",
+      "review_number": 10,
+      "file": "Cour du clos des Capucins à Meylan 2017-02-01.jpg",
+      "visual_feedback": "accepted",
+      "reason": "very good"
+    },
+    {
+      "place_id": "a206184018",
+      "place": "Clos des Capucins",
+      "review_number": 11,
+      "file": "Clos des Capucins à Meylan 2017-02-01.jpg",
+      "visual_feedback": "accepted",
+      "reason": "very beautiful; either 10 or 11 acceptable"
+    },
+    {
+      "place_id": "a114782208",
+      "place": "Jardin de Ville",
+      "review_number": 12,
+      "file": "Stickers Allan Brunon for mayor and La France Insoumise, Jardin de Ville, Grenoble, 2026.jpg",
+      "visual_feedback": "rejected",
+      "reason": "pole and stickers rather than park"
+    },
+    {
+      "place_id": "a160787",
+      "place": "Hôtel de ville de Grenoble",
+      "review_number": 13,
+      "file": "City hall of Grenoble - Hôtel de ville de Grenoble.jpg",
+      "visual_feedback": "accepted",
+      "reason": "acceptable despite weak matching evidence"
+    },
+    {
+      "place_id": "a160787",
+      "place": "Hôtel de ville de Grenoble",
+      "review_number": 14,
+      "file": "Grenoble - Décret du 4 mai 1944.jpg",
+      "visual_feedback": "rejected",
+      "reason": "not representative of city hall"
+    }
+  ]
+}
