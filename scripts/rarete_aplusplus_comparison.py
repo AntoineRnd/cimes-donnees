@@ -186,7 +186,27 @@ def main():
         reviewed[k]=max(prev[k],2 if score>=4.25 and not scored[k]["gen"] else 1 if score>=2 else 0)
         row={"id":k,"name":p["n"],"oldCategory":p["c"],"oldSubtype":p.get("t2"),"newCategory":category,"newSubtype":subtype,"historicalScore":scored[k]["sc"],"reviewedScore":score,"previousCandidate":L[cand[k]],"reviewedRarity":L[reviewed[k]]}
         type_review.append(row);print("APLUSPLUS_TYPE_REVIEW",json.dumps(row,ensure_ascii=False),flush=True)
+    # Manual evidence audit: Q3149837 represents the 1949 forest fire, not
+    # the physical memorial. Its sitelinks cannot justify an automatic bonus.
+    # Preserve the frozen baseline; quarantine this promotion, not the place.
+    bad_id="n2347699195"
+    assert source[bad_id].get("wd")=="Q3149837" and prev[bad_id]==0
+    reviewed[bad_id]=prev[bad_id]
+    evidence_review=[
+        {"id":bad_id,"wd":"Q3149837","decision":"hold-promotion","reason":"Wikidata entity is an event, not the mapped memorial","source":"https://www.wikidata.org/wiki/Q3149837"},
+        {"id":"n672196622","wd":"Q3323281","decision":"retain-remarkable","reason":"Entity describes the physical Arcachon monument, listed as historic monument","source":"https://www.wikidata.org/wiki/Q3323281"},
+        {"id":"w122113211","wd":"Q2873119","decision":"retain-remarkable","reason":"Protected monument-ossuary identified by official heritage notice","source":"https://pop.culture.gouv.fr/notice/merimee/PA00132958"}
+    ]
+    memorial_report["manual_evidence_review"]=evidence_review
+    print("APLUSPLUS_MEMORIAL_EVIDENCE",json.dumps(evidence_review,ensure_ascii=False),flush=True)
     maps["historical_qualified_memorial_reviewed"]=reviewed
+    # Export candidate assignments for inspection only, never under enrichi/.
+    candidate={k:L[reviewed[k]] for k in ids}
+    assert set(candidate)==set(base)
+    assert all(L.index(candidate[k])>=L.index(base[k]) for k in base)
+    write(a.out/"rarity-candidate-reviewed-not-live.json",candidate)
+    write(a.out/"rarity-candidate-reviewed-manifest.json",{"status":"candidate-not-approved-not-live","baselineSha256":BASE,"candidateSha256":digest(candidate),"total":len(candidate),"counts":dict(collections.Counter(candidate.values())),"reviewedChanges":sum(candidate[k]!=base[k] for k in base),"manualEvidenceReview":evidence_review})
+
     assert all(reviewed[k]>=prev[k] for k in ids)
     # All newly promoted names with a war memorial label are listed, not
     # automatically rejected: nationally significant sites need manual review.
