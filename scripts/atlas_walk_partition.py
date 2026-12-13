@@ -139,7 +139,8 @@ def selftest():
     ed[1,3,1]=12
     assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
-def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False):
+def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False,discovery_witness=False):
+    if discovery_witness and not consolidated:raise ValueError("Witness requires consolidated graph")
     if keys_override is None:
         _,center=BENCHMARKS[city]
         keys=request_keys(center,RADIUS+150)
@@ -185,6 +186,18 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
             pos=(p["lat"],p["lon"]);k=key(pos)
             if k not in keys:continue
             local=set()
+            if discovery_witness:
+                from atlas_walk_cw5_witness import witness
+                from atlas_walk_cw5_discovery_audit import site_bounds
+                x,y,z,u=site_bounds(p)
+                if graph.length((y,x),(u,z))>10000:
+                    unknown+=1;place_reasons["geometry-too-large"]+=1;continue
+                for f in cw4.tiles((y,x),(u,z),200):local.update(fine.get(f,()))
+                row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key)
+                place_reasons[reason]+=1
+                if row is None:unknown+=1
+                else:place_rows[k].append(row)
+                continue
             for f in cw4.area(pos,60,200):local.update(fine.get(f,()))
             hit,reason=resolved_place_hit(pos,local,nodes,local_adj)
             place_reasons[reason]+=1
@@ -235,7 +248,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 "unattached_places":unknown,"place_attachment_reasons":dict(place_reasons),"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
                 "source_scope":source_scope,"source_sha256":source_sha256,
                 "graph_policy":"lot25-selected-experimental" if consolidated else "legacy",
-                "attachment_policy":"legacy-point-snap; discovery-zone consolidation pending",
+                "attachment_policy":"discovery-witness-v1-experimental" if discovery_witness else "legacy-point-snap; discovery-zone consolidation pending",
                 "status":"qualification-only; not live client compatible"}
         (output/"report.json").write_text(json.dumps(report,indent=2))
         (output/"manifest.json").write_text(json.dumps({"schema":5,"report":report,"packs":manifests},separators=(",",":")))
