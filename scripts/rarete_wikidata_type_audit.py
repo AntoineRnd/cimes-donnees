@@ -67,6 +67,18 @@ def main():
         p=source[k];n=p["n"].casefold()
         if p.get("wd")=="Q189503" or ("place de la concorde" in n and 48.80<=p["lat"]<=48.92 and 2.20<=p["lon"]<=2.45):
             concorde.append({"id":k,"name":p["n"],"qid":p.get("wd"),"category":p.get("c"),"subtype":p.get("t2"),"sl":p.get("sl",0),"mh":p.get("mh",0),"historicalScore":scored[k]["sc"],"historical":base[k],"candidate":candidate[k]})
+    from rarete_territoriale_simulation import distance
+    from rarete_aplusplus_comparison import FIXED
+    grenoble_center=FIXED["Grenoble"][0]
+    grenoble=[]
+    for k in sorted(candidate):
+        p=source[k]
+        if candidate[k]!="exceptionnelle" or abs(p["lat"]-grenoble_center[0])>.13 or abs(p["lon"]-grenoble_center[1])>.21:continue
+        d=distance(p,grenoble_center)
+        if d<=12:grenoble.append({"id":k,"name":p["n"],"qid":p.get("wd"),"distanceKm":round(d,3),"score":scored[k]["sc"],"sl":p.get("sl",0),"candidate":candidate[k]})
+    grenoble.sort(key=lambda r:r["distanceKm"])
+    print("CIMES_GRENOBLE_EXCEPTIONALS",json.dumps(grenoble,ensure_ascii=False),flush=True)
+    write(a.out/"grenoble-exceptionals.json",grenoble)
     write(a.out/"concorde.json",concorde)
     print("CIMES_CONCORDE",json.dumps(concorde,ensure_ascii=False),flush=True)
     # Cover all positive sitelink evidence, and separately summit QIDs which
@@ -77,7 +89,7 @@ def main():
         p=source[k];q=qid(p.get("wd"))
         if q:by_q[q].append(k)
         elif (p.get("sl") or 0)>0:missing.append(k)
-    pilot=["Q3149837","Q3323281","Q2873119","Q189503","Q5","Q178561"]
+    pilot=list(dict.fromkeys(["Q3149837","Q3323281","Q2873119","Q189503","Q5","Q178561"]+[r["qid"] for r in grenoble if qid(r["qid"])]))
     qids=sorted(set(by_q)|set(pilot),key=lambda q:int(q[1:]))
     print("CIMES_WIKIDATA_SCOPE",json.dumps({"placesWithQID":sum(map(len,by_q.values())),"uniqueQIDs":len(by_q),"positiveSitelinksWithoutQID":len(missing),"pilotOnly":a.pilot_only}),flush=True)
     cache={}
@@ -125,11 +137,17 @@ def main():
             old=L.index(candidate[k]);new=min(old,cap);strict=min(old,cap_strict)
             score_only[k]=L[new];strict_floor[k]=L[strict]
             affected.append({"id":k,"name":p["n"],"qid":q,"category":p.get("c"),"subtype":p.get("t2"),"sl":p.get("sl",0),"mh":p.get("mh",0),"types":evidence["types"],"roots":sorted({ROOTS[r] for t,r in evidence["matches"]}),"mixedP31Review":mixed,"scoreBefore":old_score,"scoreAfter":new_score,"candidateBefore":candidate[k],"scoreOnlyAfter":L[new],"strictSummitAfter":L[strict]})
+    for r in grenoble:
+        r["scoreOnlyAfter"]=score_only[r["id"]]
+        r["strictSummitAfter"]=strict_floor[r["id"]]
+        r["qidAuditState"]=cache.get(r["qid"],{"state":"unknown-not-queried"})["state"]
+    write(a.out/"grenoble-exceptionals.json",grenoble)
+    print("CIMES_GRENOBLE_AFTER",json.dumps(grenoble,ensure_ascii=False),flush=True)
     write(a.out/"wikidata-affected-places.json",affected)
     write(a.out/"wikidata-unknown-places.json",unknown)
     write(a.out/"wikidata-no-qid-positive-sitelinks.json",missing)
     changes=[r for r in affected if r["candidateBefore"]!=r["scoreOnlyAfter"]]
-    report={"status":"audit-only-not-approved-not-live","candidateSha256":digest(candidate),"qidsPlanned":len(qids),"qidsResponded":sum(v["state"]!="unknown-query-failed" for v in cache.values()),"unknownQIDs":sum(cache.get(q,{"state":"unknown-not-queried"})["state"].startswith("unknown") for q in qids),"affectedPlaces":len(affected),"mixedTypePlaces":sum(r["mixedP31Review"] for r in affected),"scoreChanged":sum(r["scoreBefore"]!=r["scoreAfter"] for r in affected),"rarityChanged":len(changes),"changes":dict(collections.Counter(r["candidateBefore"]+"->"+r["scoreOnlyAfter"] for r in changes)),"candidateCounts":dict(collections.Counter(candidate.values())),"scoreOnlyCounts":dict(collections.Counter(score_only.values())),"strictSummitCounts":dict(collections.Counter(strict_floor.values())),"concorde":concorde,"pilotOnly":a.pilot_only,"noQIDWithSitelinks":len(missing),"complete":not a.pilot_only and all(q in cache and not cache[q]["state"].startswith("unknown") for q in qids)}
+    report={"status":"audit-only-not-approved-not-live","candidateSha256":digest(candidate),"qidsPlanned":len(qids),"qidsResponded":sum(v["state"]!="unknown-query-failed" for v in cache.values()),"unknownQIDs":sum(cache.get(q,{"state":"unknown-not-queried"})["state"].startswith("unknown") for q in qids),"affectedPlaces":len(affected),"mixedTypePlaces":sum(r["mixedP31Review"] for r in affected),"scoreChanged":sum(r["scoreBefore"]!=r["scoreAfter"] for r in affected),"rarityChanged":len(changes),"changes":dict(collections.Counter(r["candidateBefore"]+"->"+r["scoreOnlyAfter"] for r in changes)),"candidateCounts":dict(collections.Counter(candidate.values())),"scoreOnlyCounts":dict(collections.Counter(score_only.values())),"strictSummitCounts":dict(collections.Counter(strict_floor.values())),"concorde":concorde,"grenoble":grenoble,"pilotOnly":a.pilot_only,"noQIDWithSitelinks":len(missing),"complete":not a.pilot_only and all(q in cache and not cache[q]["state"].startswith("unknown") for q in qids)}
     write(a.out/"report.json",report)
     for r in changes[:30]:print("CIMES_WIKIDATA_RARITY_CHANGE",json.dumps(r,ensure_ascii=False),flush=True)
     print("CIMES_WIKIDATA_REPORT",json.dumps(report,ensure_ascii=False),flush=True)
