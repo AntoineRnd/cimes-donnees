@@ -84,6 +84,16 @@ def write_pack(path,k,blocks):
     assert path.stat().st_size==8+len(head)+off
     return {"file":path.name,"bounds":bounds(k),"bytes":path.stat().st_size,"header_bytes":8+len(head),"header_sha256":hashlib.sha256(b"CWP5"+struct.pack("<I",len(head))+head).hexdigest(),
             "sha256":hashlib.file_digest(path.open("rb"),"sha256").hexdigest(),"blocks":index}
+def resolved_place_hit(pos,local,nodes,adj):
+    """Match the reader's arrival anchor: choose nearest only after every
+    non-shared tied segment has a reciprocal real connection within 25m.
+    Do not merge anchor costs across ambiguous geometries."""
+    hit,ties=cw4.snap(pos,local,nodes,60)
+    if not hit:return None,"no-hit"
+    if ties and not all(cw4.local_equivalent(hit,t,adj) for t in ties):
+        return None,"unresolved-tie"
+    return hit,"equivalent-tie" if ties else "direct"
+
 def selftest():
     graph.selftest()
     for c in [(48.8566,2.3522),(47.996,-4.102),(48.2713,1.6256)]:
@@ -104,6 +114,16 @@ def selftest():
     assert d[5]==164 and 6 not in d and 7 not in d
     assert 1 not in dijkstra(adjacencies(merged),[(5,0)],12000)
     assert len({x[:3] for rows in raw.values() for x in rows})==len(ed)
+    # Two equal parallel paths, connected through a short real edge, then disconnected.
+    ns={1:(45.00005,4.99995),2:(45.00005,5.00005),3:(44.99995,4.99995),4:(44.99995,5.00005)}
+    ed={(1,2,0):8,(3,4,0):8,(1,3,0):12}
+    rows=[(1,2,0,8),(3,4,0,8)]
+    hit,reason=resolved_place_hit((45,5),rows,ns,adjacencies(ed))
+    assert hit and reason=="equivalent-tie"
+    del ed[1,3,0]
+    assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
+    ed[1,3,1]=12
+    assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
 def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None):
     if keys_override is None:
@@ -142,13 +162,15 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         for a,b,d in edges:
             for k in cw4.tiles(nodes[a],nodes[b],200):fine[k].append((a,b,d,edges[a,b,d]))
         place_rows=collections.defaultdict(list);unknown=0
+        place_reasons=collections.Counter();local_adj=adjacencies(edges)
         for p in catalogue:
             pos=(p["lat"],p["lon"]);k=key(pos)
             if k not in keys:continue
             local=set()
             for f in cw4.area(pos,60,200):local.update(fine.get(f,()))
-            hit,ties=cw4.snap(pos,local,nodes,60)
-            if not hit or ties:unknown+=1;continue
+            hit,reason=resolved_place_hit(pos,local,nodes,local_adj)
+            place_reasons[reason]+=1
+            if not hit:unknown+=1;continue
             for node in hit[1:3]:
                 if key(nodes[node])!=k:assert owner[node]==node and inner[node]==0
             attach={}
@@ -156,7 +178,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 anchor=owner[a];cost=math.ceil(cost+inner[a])
                 attach[anchor]=min(cost,attach.get(anchor,cost))
             place_rows[k].append([p["id"],round(pos[0]*1e6),round(pos[1]*1e6),sorted(attach.items())])
-        del fine,catalogue
+        del fine,catalogue,local_adj
         masks=collections.defaultdict(set)
         for a,b,d in edges:
             p,q=nodes[a],nodes[b];steps=max(1,math.ceil(edges[a,b,d]/12))
@@ -192,7 +214,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 "ownership_grid_degrees":STEP,"pack_count":len(keys),"whole_pack_download_bytes":full,
                 "selective_verification_bytes":verification,"selective_5km_mask_bytes":mask_bytes,
                 "headers_bytes":headers,"links":links_count,"snap_rows_requested":snap_count,
-                "unattached_places":unknown,"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
+                "unattached_places":unknown,"place_attachment_reasons":dict(place_reasons),"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
                 "source_scope":source_scope,"source_sha256":source_sha256,
                 "status":"qualification-only; not live client compatible"}
         (output/"report.json").write_text(json.dumps(report,indent=2))
