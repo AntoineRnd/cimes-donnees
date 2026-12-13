@@ -10,6 +10,8 @@ from atlas_walk_cw5_barrier_audit import box
 from atlas_walk_cw5_exclusion_batch import merged_boxes,extract_one,write
 
 STAGES=("baseline","kerb","sidewalk-lateral","pedestrian-contour","destination","attachment-ties","night-closures")
+# Stable stage IDs are used in edge dependency masks. Change execution order, not IDs.
+ORDER=(0,1,2,5,3,4,6)
 HELD={"destination":"Requires endpoint-only access semantics; never unlock through-traffic globally.",
       "night-closures":"Requires time-dependent opening evidence; static albums cannot assume a park is open."}
 def sidewalk(t):
@@ -65,7 +67,7 @@ def select(edges,accepted):
     mask=sum(1<<i for i in accepted if i in (1,2,3))
     return {k:w for k,(w,requirements) in edges.items() if any(r&mask==r for r in requirements)}
 
-def evaluate(city,nodes,edges,ties):
+def evaluate(city,nodes,edges,ties,audit_edges=None):
     if not ties:return legacy_compare(city,nodes,edges)
     adj=adjacencies(edges);fine=collections.defaultdict(list)
     for (a,b,d),w in edges.items():
@@ -82,13 +84,38 @@ def evaluate(city,nodes,edges,ties):
     rows=[]
     for r in city["rows"]:
         hit,attachment=snap(r["target"],60)
+        diagnostic=None
+        if r["id"]=="w55071957" and audit_edges is not None:
+            local=set()
+            for k in cw4.area(r["target"],60,200):local.update(fine.get(k,()))
+            nearest,others=cw4.snap(r["target"],local,nodes,60)
+            def describe(h):
+                gap,a,b,d,w,t=h
+                requirements=audit_edges[(a,b,d)][1]
+                return {"gap_m":round(gap,4),"nodes":[a,b],"direction":d,
+                        "weight_m":w,"stage_masks":sorted(requirements),
+                        "requires_contour":all(mask&8 for mask in requirements),
+                        "coordinates":[nodes[a],nodes[b]],"fraction":round(t,6)}
+            def network_cost(x,y):
+                seeds=[(a,c-x[0]) for a,c in cw4.endpoints(x,True)]
+                ends=[(a,c-y[0]) for a,c in cw4.endpoints(y,False)]
+                best=dijkstra(adj,seeds,25)
+                value=min((best.get(a,math.inf)+c for a,c in ends),default=math.inf)
+                return round(value,4) if math.isfinite(value) else None
+            diagnostic={"legacy_strict_would_reject":bool(others),
+                        "resolved_by_reciprocal_rule":bool(nearest and others and hit),
+                        "nearest":describe(nearest) if nearest else None,
+                        "ties":[{**describe(h),"gap_delta_m":round(h[0]-nearest[0],4),
+                                 "equivalent":cw4.local_equivalent(nearest,h,adj),
+                                 "nearest_to_tie_m_within_25":network_cost(nearest,h),
+                                 "tie_to_nearest_m_within_25":network_cost(h,nearest)} for h in others]}
         meters=None
         if origin and hit:
             cost=min((distances.get(a,math.inf)+w for a,w in cw4.endpoints(hit,False)),default=math.inf)
             if math.isfinite(cost):meters=math.ceil(cost)
         ratio=meters/r["orsMeters"] if meters is not None and r["orsMeters"] else None
         flag="reference-unavailable" if r["orsMeters"] is None else "origin-unresolved" if not origin else "missing-attachment" if not hit else "unreachable-or-over-24km" if meters is None else "within-ratio-threshold" if ratio<=1.5 else "detour-review"
-        rows.append({"id":r["id"],"name":r["name"],"origin":why,"attachment":attachment,"meters":meters,"ratio":ratio,"flag":flag,"endpoint_gap_m":round(hit[0],2) if hit else None})
+        rows.append({"id":r["id"],"name":r["name"],"origin":why,"attachment":attachment,"meters":meters,"ratio":ratio,"flag":flag,"endpoint_gap_m":round(hit[0],2) if hit else None,**({"bartholdi_snap":diagnostic} if diagnostic is not None else {})})
     return rows
 
 def guard(previous,current,refs):
@@ -126,9 +153,10 @@ def main(source,fixtures,out):
         print("CW5_STAGE_EXTRACT",c["id"],len(nodes),len(edges),flush=True)
         del nodes,edges;gc.collect()
     union.unlink()
-    report={"status":"running-not-certified","source_sha256":actual,"referenceReportSha256":spec["referenceReportSha256"],"limitations":["Raw graph simulation; not packed CW5 qualification","No ORS calls, no national graph generation, no publishing","Stage 5 tests reciprocal tie resolution only; geometry boundaries and expanded summit radius need catalogue evidence; restricted-site public approach needs explicit eligibility review","Stage 4 and 6 held rather than relax access restrictions"],"stages":[]}
+    report={"status":"running-not-certified","source_sha256":actual,"referenceReportSha256":spec["referenceReportSha256"],"limitations":["Raw graph simulation; not packed CW5 qualification","No ORS calls, no national graph generation, no publishing","Tie resolution (stable stage ID 5) now precedes pedestrian contours (stable ID 3); geometry boundaries and expanded summit radius need catalogue evidence; restricted-site public approach needs explicit eligibility review","Stage 4 and 6 held rather than relax access restrictions"],"stages":[]}
     accepted=[];previous=None;refs=[r for c in cities for r in c["rows"]]
-    for i,name in enumerate(STAGES):
+    for i in ORDER:
+        name=STAGES[i]
         if name in HELD:
             record={"stage":name,"status":"held","reason":HELD[name],"accepted":list(accepted),"score":report["stages"][-1]["effectiveScore"]}
             record["effectiveScore"]=record["score"]
@@ -138,7 +166,7 @@ def main(source,fixtures,out):
             for c in cities:
                 with gzip.open(cache/(c["id"]+".pkl.gz"),"rb") as f:nodes,all_edges=pickle.load(f)
                 edges=select(all_edges,proposed)
-                rows.extend({"city":c["id"],**r} for r in evaluate(c,nodes,edges,5 in proposed))
+                rows.extend({"city":c["id"],**r} for r in evaluate(c,nodes,edges,5 in proposed,all_edges))
                 del nodes,all_edges,edges;gc.collect()
             counts=dict(collections.Counter(r["flag"] for r in rows))
             issues=guard(previous,rows,refs) if previous is not None else []
@@ -161,6 +189,7 @@ def selftest():
     assert not contour({"highway":"pedestrian","area":"yes"},False)
     ed={(1,2,0):(10,{0}),(2,3,0):(10,{2}),(3,4,0):(10,{6})}
     assert len(select(ed,[2]))==1 and len(select(ed,[1,2]))==3
+    assert ORDER.index(5)<ORDER.index(3) and set(ORDER)==set(range(len(STAGES)))
     assert guard([{"flag":"within-ratio-threshold","meters":100}],[{"flag":"within-ratio-threshold","meters":10}],[{"id":"x","orsMeters":100}])
     print("Staged local policy isolation, access guards and rollback checks passed")
 if __name__=="__main__":
