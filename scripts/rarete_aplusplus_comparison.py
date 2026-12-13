@@ -88,6 +88,17 @@ def historical_scores(source,base):
     assert replay==base, f"Original scorer does not reproduce frozen assignments: {len(mismatches)} differences"
     rows={e["id"]:e for e in ns["P"]}
     return rows,ns["base"],ns["bonus"],ns["key"]
+def memorial_bonus(p,type_base):
+    return int(p.get("t2")=="memorial" and p.get("c") in ("monument","curiosite","site") and type_base(p)==0 and (p.get("sl") or 0)>=3)
+def memorial_tests():
+    base=lambda p:0
+    p={"t2":"memorial","c":"monument","sl":3}
+    assert memorial_bonus(p,base)==1
+    assert not memorial_bonus({**p,"sl":1},base)
+    assert not memorial_bonus({**p,"sl":0},base)
+    assert not memorial_bonus({**p,"c":"tour"},base)
+    assert not memorial_bonus({**p,"t2":"sculpture"},base)
+    assert not memorial_bonus(p,lambda p:0.5)
 def classify_new(p,old,limited=False):
     floor=1 if (significant_summit(p) if limited else summit(p)) else 0
     historical=max(old,floor)
@@ -106,7 +117,7 @@ def summarize(items,maps,source):
     return out
 def main():
     a=argparse.ArgumentParser();a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a.add_argument("--out",type=pathlib.Path,required=True);a.add_argument("--territory-delivery",type=pathlib.Path,required=True);a=a.parse_args()
-    floor_tests()
+    floor_tests();memorial_tests()
     assert not a.out.resolve().is_relative_to(a.source.resolve())
     a.out.mkdir(parents=True,exist_ok=True)
     source,versions,_,conflicts=load(a.source);assert not conflicts
@@ -117,12 +128,40 @@ def main():
     scored,type_base,bonus,score_key=historical_scores(source,base)
     ap={k:L[classify(source[k],L.index(v))[5]] for k,v in base.items()};assert digest(ap)==APLUS
     ids=sorted(k for k in base if eligible(source[k]));assert len(ids)==181741
-    maps={n:{} for n in ("Aplus","historical_baseline","Aplusplus_historical","Aplusplus_intermediate","historical_limited_summit","intermediate_limited_summit","historical_qualified_summit")}
+    maps={n:{} for n in ("Aplus","historical_baseline","Aplusplus_historical","Aplusplus_intermediate","historical_limited_summit","intermediate_limited_summit","historical_qualified_summit","historical_qualified_memorial")}
     for k in ids:
         p=source[k];old=L.index(base[k])
         h,i=classify_new(p,old);hl,il=classify_new(p,old,True)
         for label,value in zip(maps,(L.index(ap[k]),old,h,i,hl,il,max(old,int(qualified_summit(p))))):maps[label][k]=value
     assert all(v>=L.index(base[k]) and (v==2)==(base[k]=="exceptionnelle") for k,v in maps["historical_qualified_summit"].items())
+    # Targeted promotion-only simulation: retain frozen assignments and selected summit floor.
+    # Also replay the historical capped ranking separately to quantify possible displacements.
+    changed_scores={k:round(scored[k]["sc"]+memorial_bonus(source[k],type_base),3) for k in ids}
+    touched=[k for k in ids if changed_scores[k]!=scored[k]["sc"]]
+    for k in ids:
+        old=maps["historical_qualified_summit"][k];new=old
+        if changed_scores[k]!=scored[k]["sc"]:
+            new=max(old,2 if changed_scores[k]>=4.25 and not scored[k]["gen"] else 1 if changed_scores[k]>=2 else 0)
+        maps["historical_qualified_memorial"][k]=new
+    reranked=sorted(ids,key=lambda k:score_key({**scored[k],"sc":changed_scores[k]}),reverse=True)
+    exceptional=set(k for k in reranked if not scored[k]["gen"] and changed_scores[k]>=4.25)
+    exceptional=set(k for k in reranked if k in exceptional) if len(exceptional)<=int(len(ids)*.05) else set([k for k in reranked if k in exceptional][:int(len(ids)*.05)])
+    remarkable=set([k for k in reranked if k not in exceptional and changed_scores[k]>=2][:int(len(ids)*.20)])
+    ranked={k:max(2 if k in exceptional else 1 if k in remarkable else 0,int(qualified_summit(source[k]))) for k in ids}
+    prev=maps["historical_qualified_summit"];cand=maps["historical_qualified_memorial"]
+    ordinary=re.compile(r"^(?:monument aux morts|monument des morts|monument aux victimes de la guerre)(?:\\s|$)",re.I)
+    ordinary_ids=[k for k in ids if source[k].get("t2")=="memorial" and ordinary.search(source[k]["n"])]
+    def memrow(k):
+        p=source[k];return {"id":k,"name":p["n"],"category":p.get("c"),"subtype":p.get("t2"),"sl":p.get("sl",0),"mh":p.get("mh",0),"wd":p.get("wd"),"score_before":scored[k]["sc"],"score_after":changed_scores[k],"before":L[prev[k]],"after":L[cand[k]],"capped_after":L[ranked[k]],"ordinary_name":bool(ordinary.search(p["n"]))}
+    promoted=[k for k in ids if cand[k]>prev[k]]
+    touched_set=set(touched);ordinary_set=set(ordinary_ids)
+    assert all(k in touched for k in promoted)
+    assert all(cand[k]==prev[k] for k in ordinary_ids if (source[k].get("sl") or 0)<3)
+    assert all(cand[k]>=prev[k] for k in ids)
+    memorial_report={"score_changes":len(touched),"rarity_promotions":len(promoted),"promotion_types":dict(collections.Counter(L[prev[k]]+"->"+L[cand[k]] for k in promoted)),"ordinary_name_count":len(ordinary_ids),"ordinary_name_promotions":[memrow(k) for k in promoted if k in ordinary_set],"capped_ranking":{"promotions":sum(ranked[k]>prev[k] for k in ids),"demotions":sum(ranked[k]<prev[k] for k in ids),"unrelated_demotions":sum(ranked[k]<prev[k] and k not in touched_set for k in ids),"counts":[sum(v==i for v in ranked.values()) for i in range(3)]}}
+    print("APLUSPLUS_MEMORIAL_NATIONAL",json.dumps(memorial_report,ensure_ascii=False),flush=True)
+    for k in promoted:print("APLUSPLUS_MEMORIAL_PROMOTION",json.dumps(memrow(k),ensure_ascii=False),flush=True)
+    write(a.out/"memorial-score-changes.json",[memrow(k) for k in touched])
     national=summarize(ids,maps,source)
     print("APLUSPLUS_NATIONAL",json.dumps(national,ensure_ascii=False),flush=True)
     # All municipal coordinates are fixed independently before local outcomes.
@@ -143,6 +182,9 @@ def main():
     assert manifest["rarity_sha256"]==APLUS and manifest["catalogue_versions"]==versions
     shard=json.loads((a.territory_delivery/"territories/44.json").read_text())
     assert digest(shard)==manifest["territory_shards"]["44"]["sha256"] and shard["release"]==manifest["release"]
+    municipal_ids=[k for group in shard["territories"]["44109"]["ids"] for k in group]
+    memorial_report["nantes_commune"]={"score_changes":sum(k in touched_set for k in municipal_ids),"promotions":[memrow(k) for k in municipal_ids if cand[k]>prev[k]],"targets":[memrow(k) for k in ("a7757147","n2610958611") if k in cand]}
+    print("APLUSPLUS_MEMORIAL_NANTES",json.dumps(memorial_report["nantes_commune"],ensure_ascii=False),flush=True)
     pool=shard["territories"]["44109"]["ids"][0]
     assert len(pool)==267 and len(set(pool))==267 and all(maps["Aplus"][k]==0 for k in pool)
     def rank(k):
@@ -169,7 +211,7 @@ def main():
     # Exact ID-level difference for the selected candidate, staging only.
     changes=[{"id":k,"name":source[k]["n"],"old":base[k],"new":L[maps["historical_qualified_summit"][k]]} for k in ids if maps["historical_qualified_summit"][k]!=L.index(base[k])]
     write(a.out/"qualified-summit-changes.json",changes)
-    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"nantes_exact_score_shortlist":exact_rows,"nantes_targets":targets,"historical_witness_checks":witness_checks,"historical_remarkable_cutoff":cutoff,"qualified_summit_changes":len(changes),"limitations":["No forced quota, no municipality cap","Original historical scoring script replay verified against every saved assignment; historical ranking caps retained","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Selected additional summit floor: Wikidata or Wikipedia or known prominence >=150m; no absolute elevation criterion for floor; historical score itself retains its elevation component","Distances as the crow flies, not CW5 certified","Nantes includes both evidence-ranked and exact historical-score top 30; no manual promotion or publication","No acquired rarity migration and no publication"]}
+    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"nantes_exact_score_shortlist":exact_rows,"nantes_targets":targets,"historical_witness_checks":witness_checks,"historical_remarkable_cutoff":cutoff,"qualified_summit_changes":len(changes),"memorial_simulation":memorial_report,"limitations":["No forced quota, no municipality cap","Original historical scoring script replay verified against every saved assignment; historical ranking caps retained","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Selected additional summit floor: Wikidata or Wikipedia or known prominence >=150m; no absolute elevation criterion for floor; historical score itself retains its elevation component","Distances as the crow flies, not CW5 certified","Nantes includes both evidence-ranked and exact historical-score top 30; no manual promotion or publication","Memorial simulation compares targeted promotion-only against historical capped reranking; ordinary-name flag is a review heuristic, not a verified semantic classification","No acquired rarity migration and no publication"]}
     write(a.out/"report.json",report)
     for row in rows:print("APLUSPLUS_NANTES_REVIEW",json.dumps(row,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
