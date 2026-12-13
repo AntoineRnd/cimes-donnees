@@ -1,0 +1,26 @@
+name: CW5 construction cache access verification
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - scripts/cw5-terrain-access-check.py
+      - .github/workflows/cw5-terrain-access-check.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'boto3>=1.37,<2'
+      - run: python scripts/cw5-terrain-access-check.py --sha f8269f37bf2b0a43fda75d16cccf8d1026cab0c87df9c892955d5a31735ee67a --host https://cimes-atlas.examen-apps-support-88f.workers.dev
