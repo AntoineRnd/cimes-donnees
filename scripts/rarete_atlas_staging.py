@@ -217,11 +217,42 @@ def main():
     overlap=set(source)&set(live)
     changed=[k for k in sorted(overlap) if any(source[k].get(f)!=live[k].get(f) for f in ("n","c","lat","lon","wd","mh","sl","acc","unnamed"))]
     write(a.out/"live-diff.json",{"only_enriched":sorted(set(source)-set(live)),"only_live":sorted(set(live)-set(source)),"changed":changed,"same_id_conflicts_enriched":conflicts,"same_id_conflicts_live":live_conflicts})
+    # Separate actual identity/coordinate changes from enrichment metadata.
+    fields=("n","c","lat","lon","wd","mh","sl","acc","unnamed")
+    changes_by_field={field:sum(source[k].get(field)!=live[k].get(field) for k in overlap) for field in fields}
+    metadata_only=sum(all(source[k].get(field)==live[k].get(field) for field in ("n","c","lat","lon","unnamed")) for k in changed)
+    removed=[]
+    for k in sorted(set(live)-set(source)):
+        p=live[k]
+        removed.append({"id":k,"name":p.get("n"),"kind":p.get("c"),"wd":p.get("wd"),"lat":p["lat"],"lon":p["lon"],"status":"requires-explicit-retirement-or-migration"})
+    write(a.out/"live-missing-review.json",removed)
+    # Diagnostic candidate matches only, not automatic ID migration.
+    qids=collections.defaultdict(list);names=collections.defaultdict(list)
+    for p in source.values():
+        if p.get("wd"):qids[p["wd"]].append(p)
+        if named(p):names[norm(p["n"])].append(p)
+    for row in removed:
+        p=live[row["id"]];candidates={}
+        for q in qids.get(p.get("wd"),[]):
+            d=distance(p,(q["lat"],q["lon"]))
+            if d<=.250:candidates[q["id"]]={"id":q["id"],"name":q.get("n"),"distance_m":round(d*1000),"reason":"same-qid-nearby"}
+        if named(p):
+            for q in names.get(norm(p["n"]),[]):
+                d=distance(p,(q["lat"],q["lon"]))
+                if d<=.100 and p.get("c")==q.get("c"):
+                    candidates.setdefault(q["id"],{"id":q["id"],"name":q.get("n"),"distance_m":round(d*1000),"reason":"same-name-kind-nearby"})
+        row["candidates"]=sorted(candidates.values(),key=lambda x:(x["distance_m"],x["id"]))
+    write(a.out/"live-missing-review.json",removed)
     witnesses={code:{"name":index[code]["name"],"counts":index[code]["counts"]} for code in ("38516","38185","75001","69123","29232","33009","28422","26049") if code in index}
     report={"status":"staging-not-live","rarity_sha256":sha,"rarity_counts":dict(collections.Counter(mapping.values())),"duplicate_pairs":len(duplicates),"duplicate_rarity_disagreement":sum(x["rarity_a"]!=x["rarity_b"] for x in duplicates),"oversize_qid_groups":len(oversize),"promotions_by_evidence":dict(collections.Counter(p["evidence"] for p in promotions)),"classified_mh_by_category":dict(collections.Counter(p["category"] for p in promotions if p["evidence"]=="monument-historique-classe")),"territories":len(index),"assigned":len(assigned),"excluded":len(excluded),"unresolved":len(unresolved),"territory_witnesses":witnesses,"catalogue_comparison":{"enriched":len(source),"live":len(live),"only_enriched":len(set(source)-set(live)),"only_live":len(set(live)-set(source)),"changed":len(changed),"same_id_conflicts_enriched":len(conflicts),"same_id_conflicts_live":len(live_conflicts)},"limitations":["Potential duplicates are reviewed, never automatically merged. No local rarity quotas.","Territorial polygons are the existing simplified administrative contours; ambiguous points are not counted.","Catalogue inventory is not pedestrian access certification; explicit private/no excluded.","Enriched and live catalogue reconciliation is required before publication. No app or live data change."]}
     report["geometry_audit"]={"initial_unresolved":initial_unresolved,"recovered_by_global_index":len(recovered),"remaining":len(unresolved),"assigned_global_mismatches_before_correction":len(mismatch),"assigned_global_mismatches_after_correction":0,"mismatch_resolutions":dict(collections.Counter(r["resolution"] for r in mismatch)),"reasons":dict(collections.Counter(r["reason"] for r in review)),"outside_distance_bands":dict(collections.Counter("0-100m" if r["approx_metres"]<=100 else "100-500m" if r["approx_metres"]<=500 else "500m-5km" if r["approx_metres"]<=5000 else ">5km" for r in review if r["reason"]=="outside-contours"))}
     report["duplicate_audit"]={"both_same_qid_and_name_near":sum(len(r["reasons"])==2 for r in duplicates),"same_qid_within_150m":sum("same-wikidata" in r["reasons"] and r["metres"]<=150 for r in duplicates),"different_qid_same_name_near":sum(bool(r["wd_a"] and r["wd_b"] and r["wd_a"]!=r["wd_b"] and "same-name-within-150m" in r["reasons"]) for r in duplicates),"witness_pairs":[r for r in duplicates if any(n in (r["name_a"],r["name_b"]) for n in ("Tour Eiffel","Mont Saint-Michel","Tour Perret","Dune du Pilat","Mont Rachais"))]}
     report["classified_mh_evidence"]={"no_wikipedia_languages":sum(p["evidence"]=="monument-historique-classe" and not p["sl"] for p in promotions),"access_uncertain":sum(p["evidence"]=="monument-historique-classe" and p["acc"]=="?" for p in promotions)}
+    report["catalogue_comparison"]["changed_by_field"]=changes_by_field
+    report["catalogue_comparison"]["metadata_only_changed"]=metadata_only
+    report["catalogue_comparison"]["missing_live_candidate_counts"]=dict(collections.Counter("none" if not p["candidates"] else "one" if len(p["candidates"])==1 else "multiple" for p in removed))
+    # Keep every named source ID in candidate mapping; unresolved migration
+    # candidates and retired IDs never disappear from an earned player's inventory.
     write(a.out/"report.json",report)
     print(json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
