@@ -1,0 +1,53 @@
+name: CW5 national candidate inventory and offline preflight
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - .github/workflows/cw5-national-candidate-preflight.yml
+      - scripts/atlas_walk_cw5_national_candidate.py
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'boto3>=1.37,<2' 'h3>=4,<5' 'osmium>=4,<5'
+      - name: Verify the national base inventory before freezing shard owners
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-national-preflight
+          curl --fail --silent --show-error --max-time 60 'https://cimes-atlas.examen-apps-support-88f.workers.dev/cw5/938702c1253b472fb5dbbf45b44630435c0f2ddcc32d1f4079a55c8b4016432e/index.json' -o /tmp/cw5-national-preflight/base-index.json
+          echo '036b56a075356caf8b38ad12c37296d1d477c8497b5165afdfd1a110a0fa613c  /tmp/cw5-national-preflight/base-index.json' | sha256sum -c -
+          python scripts/atlas_walk_cw5_national_candidate.py plan --index /tmp/cw5-national-preflight/base-index.json --out /tmp/cw5-national-preflight/shard-plan.json
+          python -m py_compile scripts/atlas_walk_cw5_national_candidate.py scripts/atlas_walk_partition.py scripts/atlas_walk_cw5_witness.py
+          python scripts/atlas_walk_cw5_terrain_cache.py
+      - name: Verify immutable initial terrain snapshot and offline lookup
+        run: |
+          python scripts/atlas_walk_cw5_terrain_r2.py restore --db /tmp/terrain.sqlite --sha f8269f37bf2b0a43fda75d16cccf8d1026cab0c87df9c892955d5a31735ee67a
+          PYTHONPATH=scripts python - <<'PY'
+          import sqlite3
+          from atlas_walk_cw5_terrain_cache import TerrainCache
+          db=sqlite3.connect("/tmp/terrain.sqlite")
+          rows=db.execute("SELECT lat,lon,z FROM terrain").fetchall();db.close()
+          assert len(rows)==218
+          c=TerrainCache("/tmp/terrain.sqlite")
+          assert c.lookup([[lat/1e7,lon/1e7] for lat,lon,z in rows])==[z for lat,lon,z in rows]
+          c.close()
+          print("CW5_OFFLINE_TERRAIN_REPLAY 218/218")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-shard-plan-not-certified
+          path: /tmp/cw5-national-preflight/
+          retention-days: 90
