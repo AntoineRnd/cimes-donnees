@@ -5,7 +5,7 @@ const {createHash,webcrypto}=require("node:crypto");
 const [folder,catalogue,fixture,cityId='voves']=process.argv.slice(2);
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const files={
- "atlas-walk-cw5.js":"93e67a777f831548982283122e4583cfd67bf51d",
+ "atlas-walk-cw5.js":"badfeb34e54d91cc180ac9c2ca073fa4a11ca9a5",
  "atlas-walk-corridors.js":"479806ee70b4f8c704efe192fa6983fda5bba80d",
  "atlas-walk-pilot.js":"57c07cb74e51684d0320674a374801bf355f966c",
  "atlas-albums.js":"87e735af6fcd3a84c2143e7175c93a0ee77668cd"
@@ -47,7 +47,9 @@ async function read(name,offset,length){
  // Normal readers must never accept this local test index.
  await assert.rejects(C.create(read,sha(index)));
  await assert.rejects(C.createLive(read,sha(index)));
- const client=await C.createLocalQualification(read,sha(index));
+ const revision=require("node:child_process").execFileSync("git",["-C",catalogue,"rev-parse","HEAD"],{encoding:"utf8"}).trim();
+ await assert.rejects(C.createLocalQualification(read,sha(index),"0".repeat(40)),/catalogue version mismatch/);
+ const client=await C.createLocalQualification(read,sha(index),revision);
  const results={};
  for(const maxWitnesses of [1,3]){
   const result=await client.window(city.center,12000,[...cat.values()],{diagnostics:true,automaticDeparture:true,maxWitnesses});
@@ -62,10 +64,10 @@ async function read(name,offset,length){
  }
  const rows=results[1].rows.map((one,i)=>{
   const three=results[3].rows[i];assert.equal(one.id,three.id);
-  if(one.qualified)assert.ok(three.qualified&&three.arrivalMeters<=one.arrivalMeters,"Multiple approaches regressed feasible arrival");
-  return {id:one.id,name:one.name,ref:one.ref,one,three,savedMeters:one.qualified&&three.qualified?one.arrivalMeters-three.arrivalMeters:null};
+  if(one.qualified)assert.ok(three.qualified&&three.arrivalMeters+three.returnMeters<=one.arrivalMeters+one.returnMeters,"Multiple approaches regressed feasible round trip");
+  return {id:one.id,name:one.name,ref:one.ref,one,three,savedMeters:one.qualified&&three.qualified?one.arrivalMeters-three.arrivalMeters:null,savedRoundTripMeters:one.qualified&&three.qualified?one.arrivalMeters+one.returnMeters-three.arrivalMeters-three.returnMeters:null};
  });
- const summary={city:city.id,readerCommit:"3c5107e3b6f8a9e49f999335875d950012b64c13",localRoot:sha(index),calls,bytes,rows,reasons:[results[1].reason,results[3].reason],plans:[results[1].plans,results[3].plans],coherentOne:rows.filter(r=>r.one.flag==="coherent").length,coherentThree:rows.filter(r=>r.three.flag==="coherent").length,comparable:rows.filter(r=>r.ref!=null).length,notCertified:true};
+ const summary={city:city.id,readerCommit:"21f378273f54bdea7a5d9472061ebadc341d6fea",localRoot:sha(index),calls,bytes,rows,reasons:[results[1].reason,results[3].reason],plans:[results[1].plans,results[3].plans],coherentOne:rows.filter(r=>r.one.flag==="coherent").length,coherentThree:rows.filter(r=>r.three.flag==="coherent").length,comparable:rows.filter(r=>r.ref!=null).length,notCertified:true};
  console.log("CW5_WITNESS_COMPARISON",JSON.stringify(summary));
  fs.writeFileSync(path.join(folder,"reader-replay.json"),JSON.stringify(summary,null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});
