@@ -55,7 +55,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def download(url):
     u=urllib.parse.urlsplit(url)
-    if u.scheme != "https" or u.hostname != "upload.wikimedia.org" or u.username or u.password or u.port not in (None,443):
+    if u.scheme != "https" or u.hostname not in ("upload.wikimedia.org", "thumb.wikimedia.org") or u.username or u.password or u.port not in (None,443):
         raise ValueError("unapproved thumbnail host")
     time.sleep(0.5)
     opener=urllib.request.build_opener(NoRedirect())
@@ -89,7 +89,7 @@ def run(report, limit, card_ratio):
                         raise ValueError("invalid source size")
                     seen[key]=assess(download(key),width,height,card_ratio)
                 except Exception as e:
-                    errors[type(e).__name__]+=1
+                    errors[type(e).__name__ + ": " + str(e)[:160]]+=1
                     seen[key]=None
             if seen[key] is not None:
                 c["technical_metrics"]=seen[key].copy()
