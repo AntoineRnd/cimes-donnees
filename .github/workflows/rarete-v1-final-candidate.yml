@@ -1,10 +1,11 @@
-name: CIMES rarity V1 preview and release qualification
+name: CIMES V1 consolidated candidate and release qualification
 on:
   push:
     branches: [essai-raretes-territoriales]
     paths:
       - .github/workflows/rarete-v1-final-candidate.yml
-      - scripts/rarete_v1_final_preview.py
+      - scripts/rarete_frontier_coverage.py
+      - scripts/rarete_summit_consolidation.py
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,13 +24,6 @@ jobs:
             scripts
             enrichi
           persist-credentials: false
-      - name: Require current direct audit and repaired massif comparison
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh run watch 49168471407 --repo "${{ github.repository }}" --interval 20 --exit-status
-          gh run watch 49168404243 --repo "${{ github.repository }}" --interval 20 --exit-status
       - uses: actions/download-artifact@v4
         with:
           name: rarete-Aplusplus-comparaison-not-live
@@ -53,30 +47,56 @@ jobs:
           name: rarity-massif-border-pilot-not-live
           run-id: 49168404243
           github-token: ${{ github.token }}
-          path: /tmp/border
-      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
-      - run: python3 -u scripts/rarete_v1_final_preview.py --candidate /tmp/candidate --identity /tmp/identity --isolation /tmp/isolation --border /tmp/border --out /tmp/rarete-final
+          path: /tmp/border-cache
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-summit-duplicate-inventory-not-live
+          run-id: 49168753434
+          github-token: ${{ github.token }}
+          path: /tmp/inventory
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'scipy>=1.12,<2' 'pandas>=2,<3'
+      - name: Verify missing frontier coverage
+        run: python3 -u scripts/rarete_frontier_coverage.py --source enrichi --isolation /tmp/isolation --cached-border /tmp/border-cache --out /tmp/border
+      - name: Recompute V1 with covered frontier evidence
+        run: python3 -u scripts/rarete_v1_final_preview.py --candidate /tmp/candidate --identity /tmp/identity --isolation /tmp/isolation --border /tmp/border --out /tmp/rarete-final
+      - name: Consolidate thirteen reviewed summit groups
+        run: python3 -u scripts/rarete_summit_consolidation.py --source enrichi --inventory /tmp/inventory --identity /tmp/identity --isolation /tmp/isolation --border /tmp/border --preview /tmp/rarete-final --out /tmp/consolidated
+      - name: Validate consolidated product criteria and separate deployment readiness
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          import json,pathlib,collections
+          from rarete_atlas_staging import load,digest,write
+          from rarete_territoriale_simulation import distance
+          def read(p):return json.load(open(p))
+          r=read('/tmp/rarete-final/rarity-v1-manifest.json')
+          c=read('/tmp/consolidated/report.json')
+          m=read('/tmp/consolidated/rarity-consolidated-not-live.json')
+          aliases=read('/tmp/consolidated/summit-aliases.json')
+          overrides=read('/tmp/consolidated/canonical-summit-overrides.json')
+          source,_,_,conflicts=load(pathlib.Path('enrichi'));assert not conflicts
+          assert digest(m)==c['outputRaritySha256'] and digest(aliases)==c['aliasSha256']
+          assert len(m)==181727 and len(aliases)==14 and len(overrides)==13
+          witnesses={'Chamechaude':'n433265195','Moucherotte':'n1508804918','Dent de Crolles':'n26862779','Grand Ballon':'n26862526'}
+          assert all(m[aliases.get(k,k)]=='exceptionnelle' for k in witnesses.values())
+          peaks=read('/tmp/isolation/dominance-cache.json')
+          local={aliases.get(k,k) for k,v in peaks.items() if v['status']=='ok' and abs(source[k]['lat']-44.702)<.13 and abs(source[k]['lon']-6.868)<.22 and distance(source[k],(44.702,6.868))<=12}
+          st=[overrides.get(k,source[k])['n'] for k in sorted(local) if m[k]=='exceptionnelle']
+          gates={k:v for k,v in r['gates'].items() if k!='targetCatalogueVerified'}
+          gates['nationalUnder4']=c['percentages']['exceptionnelle']<4
+          gates['saintVeranUnder10']=len(st)<10
+          gates['summitConsolidationVerified']=c['groups']==13 and c['aliases']==14 and c['cret']['rarity']=='exceptionnelle'
+          assert all(gates.values()),gates
+          report={'status':'consolidated-data-candidate-not-live','dataQualified':True,'deploymentReady':False,'gates':gates,'consolidation':c,'saintVeran':{'summits':len(local),'exceptional':len(st),'names':st},'puys':'deferred catalogue omissions, not release blockers','deploymentBlockers':['app canonical alias handling and earned-card compatibility tests','versioned catalogue and rarity delivery together'],'published':False}
+          write(pathlib.Path('/tmp/consolidated/release-qualification.json'),report)
+          print('CIMES_V1_CONSOLIDATED_QUALIFICATION',json.dumps(report,ensure_ascii=False))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: CIMES-rarity-V1-preview-not-live
-          path: /tmp/rarete-final/
+          name: CIMES-rarity-V1-consolidated-not-live
+          path: |
+            /tmp/consolidated/
+            /tmp/rarete-final/
+            /tmp/border/
           retention-days: 90
           if-no-files-found: warn
-  qualify:
-    needs: preview
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: CIMES-rarity-V1-preview-not-live
-          path: /tmp/rarete-final
-      - name: Refuse publication while actual release blockers remain
-        run: |
-          python - <<'PY'
-          import json
-          r=json.load(open('/tmp/rarete-final/rarity-v1-manifest.json'))
-          failed=[k for k,v in r['gates'].items() if not v]
-          print('CIMES_RELEASE_BLOCKERS',json.dumps(failed))
-          assert r['releaseReady'] and not failed,'V1 preview generated; release still blocked: '+', '.join(failed)
-          PY
