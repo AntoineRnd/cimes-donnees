@@ -8,6 +8,26 @@ import atlas_walk_partition as pack
 import atlas_walk_national as national
 from atlas_walk_cw5_terrain_cache import TerrainCache,TerrainDemand,gate
 from atlas_walk_cw5_terrain_r2 import sha,validate
+def selftest():
+    from types import SimpleNamespace
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root=pathlib.Path(d);plan_path=root/"plan.json";source=root/"region.pbf";manifest=root/"manifest.json"
+        source.write_bytes(b"fixture")
+        national_sha="a"*64;regional_sha=sha(source)
+        plan={"sourceSha256":national_sha,"shards":{"g90_11":["s180_22"]}}
+        plan_path.write_text(json.dumps(plan))
+        region={"shards":["g90_11"],"bbox":[5.0,44.5,6.0,46.0],"bytes":source.stat().st_size,"sha256":regional_sha,"key":f"sources/osm/cw5-regions/v1/{national_sha}/r22_2/{regional_sha}.osm.pbf"}
+        m={"schema":1,"status":"regional-source-inputs-not-certified","planSha256":sha(plan_path),"sourceSha256":national_sha,"marginMeters":15000,"strategy":"complete_ways","regions":{"r22_2":region}}
+        manifest.write_text(json.dumps(m))
+        a=SimpleNamespace(regional_manifest=manifest,regional_manifest_sha=sha(manifest),plan=plan_path,source_sha=national_sha,shard="g90_11",source=source)
+        assert verified_regional_source(a,plan,[(180,22)])["region"]=="r22_2"
+        for field,value in (("bbox",[5.5,45,5.75,45.25]),("sha256","b"*64)):
+            invalid={**region,field:value};manifest.write_text(json.dumps({**m,"regions":{"r22_2":invalid}}));a.regional_manifest_sha=sha(manifest)
+            try:verified_regional_source(a,plan,[(180,22)])
+            except AssertionError:pass
+            else:raise AssertionError("Invalid regional input accepted: "+field)
+    print("CW5 regional source validation: real-format identifier, hash and halo checks OK")
 def freeze_plan(index_path,out):
     index=json.loads(index_path.read_text())
     assert index["schema"]==5 and index["missing_inventory_count"]==0
@@ -34,7 +54,7 @@ def verified_regional_source(a,plan,keys):
     rows=[(ident,r) for ident,r in m["regions"].items() if a.shard in r["shards"]]
     assert len(rows)==1
     ident,r=rows[0]
-    assert re.fullmatch(r"r-?\\d+_-?\\d+",ident) and re.fullmatch(r"[a-f0-9]{64}",r["sha256"])
+    assert re.fullmatch(r"r-?\d+_-?\d+",ident) and re.fullmatch(r"[a-f0-9]{64}",r["sha256"])
     assert r["key"]==f"sources/osm/cw5-regions/v1/{a.source_sha}/{ident}/{r['sha256']}.osm.pbf"
     assert a.source.stat().st_size==r["bytes"] and sha(a.source)==r["sha256"]
     s=min(pack.bounds(k)[0] for k in keys);w=min(pack.bounds(k)[1] for k in keys)
@@ -93,6 +113,7 @@ def aggregate(a):
     if not result["passes"]:raise SystemExit("Altitude gate failed; retry missing only")
 if __name__=="__main__":
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest="command",required=True)
+    sub.add_parser("selftest")
     f=sub.add_parser("plan");f.add_argument("--index",type=pathlib.Path,required=True);f.add_argument("--out",type=pathlib.Path,required=True)
     for command in ("demand","build"):
         f=sub.add_parser(command)
@@ -105,7 +126,8 @@ if __name__=="__main__":
     f=sub.add_parser("gate")
     for arg in ("plan","out","inventory"):f.add_argument("--"+arg,type=pathlib.Path,required=True)
     a=p.parse_args()
-    if a.command=="plan":freeze_plan(a.index,a.out)
+    if a.command=="selftest":selftest()
+    elif a.command=="plan":freeze_plan(a.index,a.out)
     elif a.command=="acquire":acquire(a)
     elif a.command=="gate":aggregate(a)
     else:generate(a)
