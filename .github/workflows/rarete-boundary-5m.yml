@@ -1,0 +1,41 @@
+name: CIMES territorial boundaries - 5m comparison only
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_boundary_5m.py','.github/workflows/rarete-boundary-5m.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-boundary-5m
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplus-territoires-audit-not-live
+          run-id: 49094797983
+          github-token: ${{ github.token }}
+          path: /tmp/previous-audit
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'ijson>=3,<4'
+      - name: Same-year official higher-resolution contours
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 240 -o /tmp/communes-5m.gz https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2026/geojson/communes-5m.geojson.gz
+          gzip -t /tmp/communes-5m.gz
+          sha256sum /tmp/communes-5m.gz
+      - run: python3 scripts/rarete_boundary_5m.py --audit /tmp/previous-audit --geometry /tmp/communes-5m.gz --out /tmp/rarete-boundary-5m
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aplus-territory-5m-comparison-not-live
+          path: /tmp/rarete-boundary-5m
+          retention-days: 14
