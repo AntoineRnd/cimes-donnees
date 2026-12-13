@@ -25,12 +25,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: rarity-identity-isolation-not-live
-          run-id: 49167105495
+          run-id: 49167670420
           github-token: ${{ github.token }}
           path: /tmp/isolation
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-massif-border-pilot-not-live
+          run-id: 49167510058
+          github-token: ${{ github.token }}
+          path: /tmp/border-cache
       - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'scipy>=1.12,<2' 'pandas>=2,<3' 'openpyxl>=3,<4'
       - run: curl -fL --retry 2 'https://www.data.gouv.fr/api/1/datasets/r/edd48209-e04b-47cc-9172-c3728c7e8463' -o /tmp/massifs.xlsx
-      - run: python3 -u scripts/rarete_massif_border_pilot.py --source enrichi --isolation /tmp/isolation --massifs /tmp/massifs.xlsx --out /tmp/massif-border
+      - run: python3 -u scripts/rarete_massif_border_pilot.py --source enrichi --isolation /tmp/isolation --massifs /tmp/massifs.xlsx --out /tmp/massif-border --cached-border /tmp/border-cache
       - uses: actions/upload-artifact@v4
         if: always()
         with:
