@@ -89,14 +89,22 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approache
         relevant=[i for i,q in enumerate(pts) if i not in uncertain and graph.length(q[:2],(place["lat"],place["lon"]))<=62]
         queries=[[place["lat"],place["lon"]]]+[pts[i][:2] for i in relevant]
         cache_key=json.dumps(queries,separators=(",",":"))
-        saved=terrain_cache.get(place["id"])
-        if saved is None or not saved.get("elevations") or saved["elevations"][0] is None:
-            values,source=terrain(queries)
-            saved={"queries":queries,"elevations":values,"source":source}
-            terrain_cache[place["id"]]=saved
-        print("CW5_SUMMIT_TERRAIN",json.dumps({"id":place["id"],"source":saved["source"],"queries":len(queries),"available":sum(z is not None for z in saved["elevations"]),"summitAvailable":bool(saved["elevations"] and saved["elevations"][0] is not None)}),flush=True)
-        if json.dumps(saved["queries"],separators=(",",":"))!=cache_key:return None,"summit-cache-mismatch"
-        values=saved["elevations"]
+        # Production mode: only query the pre-acquired local cache.
+        # The old dictionary adapter remains confined to the reference replay.
+        if hasattr(terrain_cache,"lookup"):
+            values=terrain_cache.lookup(queries)
+            source="versioned-offline-cache"
+            if len(values)!=len(queries) or any(z is None for z in values):
+                return None,"summit-terrain-unavailable"
+        else:
+            saved=terrain_cache.get(place["id"])
+            if saved is None or not saved.get("elevations") or saved["elevations"][0] is None:
+                values,source=terrain(queries)
+                saved={"queries":queries,"elevations":values,"source":source}
+                terrain_cache[place["id"]]=saved
+            if json.dumps(saved["queries"],separators=(",",":"))!=cache_key:return None,"summit-cache-mismatch"
+            values=saved["elevations"];source=saved["source"]
+        print("CW5_SUMMIT_TERRAIN",json.dumps({"id":place["id"],"source":source,"queries":len(queries),"available":sum(z is not None for z in values),"summitAvailable":bool(values and values[0] is not None)}),flush=True)
         if len(values)!=len(queries) or values[0] is None:return None,"summit-terrain-unavailable"
         place=dict(place);place["ele"]=place.get("ele") if isinstance(place.get("ele"),(int,float)) else values[0]
         for i,z in zip(relevant,values[1:]):pts[i][2]=z
