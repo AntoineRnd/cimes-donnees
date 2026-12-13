@@ -188,13 +188,27 @@ def main():
             for k in ids:
                 p=source[k];matches=global_matches(Point(p["lon"],p["lat"]),tree,codes)
                 if matches!=[code]:mismatch.append({"id":k,"assigned":code,"matches":matches})
+    # Resolve differences only when the independent national geometry finds a
+    # unique exact match. Otherwise withhold the ID, rather than count it twice
+    # or force it into the first municipality.
+    for row in mismatch:
+        k=row["id"];i=L.index(mapping[k])
+        index[row["assigned"]]["ids"][i].remove(k)
+        if len(row["matches"])==1:
+            index[row["matches"][0]]["ids"][i].append(k)
+            row["resolution"]="reassigned-unique"
+        else:
+            unresolved.append(k)
+            row["resolution"]="withheld-ambiguous"
     write(a.out/"territory-assignment-mismatches.json",mismatch)
     assigned=set()
-    for c in index.values():
+    for code,c in index.items():
         for i,ids in enumerate(c["ids"]):
             ids.sort()
             for k in ids:
                 assert k not in assigned and mapping[k]==L[i]
+                p=source[k]
+                assert global_matches(Point(p["lon"],p["lat"]),tree,codes)==[code],k
                 assigned.add(k)
         c["counts"]=[len(ids) for ids in c["ids"]]
     assert len(assigned)+len(excluded)+len(unresolved)==len(source)
@@ -205,7 +219,7 @@ def main():
     write(a.out/"live-diff.json",{"only_enriched":sorted(set(source)-set(live)),"only_live":sorted(set(live)-set(source)),"changed":changed,"same_id_conflicts_enriched":conflicts,"same_id_conflicts_live":live_conflicts})
     witnesses={code:{"name":index[code]["name"],"counts":index[code]["counts"]} for code in ("38516","38185","75001","69123","29232","33009","28422","26049") if code in index}
     report={"status":"staging-not-live","rarity_sha256":sha,"rarity_counts":dict(collections.Counter(mapping.values())),"duplicate_pairs":len(duplicates),"duplicate_rarity_disagreement":sum(x["rarity_a"]!=x["rarity_b"] for x in duplicates),"oversize_qid_groups":len(oversize),"promotions_by_evidence":dict(collections.Counter(p["evidence"] for p in promotions)),"classified_mh_by_category":dict(collections.Counter(p["category"] for p in promotions if p["evidence"]=="monument-historique-classe")),"territories":len(index),"assigned":len(assigned),"excluded":len(excluded),"unresolved":len(unresolved),"territory_witnesses":witnesses,"catalogue_comparison":{"enriched":len(source),"live":len(live),"only_enriched":len(set(source)-set(live)),"only_live":len(set(live)-set(source)),"changed":len(changed),"same_id_conflicts_enriched":len(conflicts),"same_id_conflicts_live":len(live_conflicts)},"limitations":["Potential duplicates are reviewed, never automatically merged. No local rarity quotas.","Territorial polygons are the existing simplified administrative contours; ambiguous points are not counted.","Catalogue inventory is not pedestrian access certification; explicit private/no excluded.","Enriched and live catalogue reconciliation is required before publication. No app or live data change."]}
-    report["geometry_audit"]={"initial_unresolved":initial_unresolved,"recovered_by_global_index":len(recovered),"remaining":len(unresolved),"assigned_global_mismatches":len(mismatch),"reasons":dict(collections.Counter(r["reason"] for r in review)),"outside_distance_bands":dict(collections.Counter("0-100m" if r["approx_metres"]<=100 else "100-500m" if r["approx_metres"]<=500 else "500m-5km" if r["approx_metres"]<=5000 else ">5km" for r in review if r["reason"]=="outside-contours"))}
+    report["geometry_audit"]={"initial_unresolved":initial_unresolved,"recovered_by_global_index":len(recovered),"remaining":len(unresolved),"assigned_global_mismatches_before_correction":len(mismatch),"assigned_global_mismatches_after_correction":0,"mismatch_resolutions":dict(collections.Counter(r["resolution"] for r in mismatch)),"reasons":dict(collections.Counter(r["reason"] for r in review)),"outside_distance_bands":dict(collections.Counter("0-100m" if r["approx_metres"]<=100 else "100-500m" if r["approx_metres"]<=500 else "500m-5km" if r["approx_metres"]<=5000 else ">5km" for r in review if r["reason"]=="outside-contours"))}
     report["duplicate_audit"]={"both_same_qid_and_name_near":sum(len(r["reasons"])==2 for r in duplicates),"same_qid_within_150m":sum("same-wikidata" in r["reasons"] and r["metres"]<=150 for r in duplicates),"different_qid_same_name_near":sum(bool(r["wd_a"] and r["wd_b"] and r["wd_a"]!=r["wd_b"] and "same-name-within-150m" in r["reasons"]) for r in duplicates),"witness_pairs":[r for r in duplicates if any(n in (r["name_a"],r["name_b"]) for n in ("Tour Eiffel","Mont Saint-Michel","Tour Perret","Dune du Pilat","Mont Rachais"))]}
     report["classified_mh_evidence"]={"no_wikipedia_languages":sum(p["evidence"]=="monument-historique-classe" and not p["sl"] for p in promotions),"access_uncertain":sum(p["evidence"]=="monument-historique-classe" and p["acc"]=="?" for p in promotions)}
     write(a.out/"report.json",report)
