@@ -23,15 +23,39 @@ def freeze_plan(index_path,out):
     assert sum(map(len,result["shards"].values()))==1594
     out.write_text(json.dumps(result,indent=2)+"\n")
     print("CW5_SHARD_PLAN",json.dumps({"shards":len(groups),"owners":1594,"empty":136,"sha256":sha(out)}))
+def verified_regional_source(a,plan,keys):
+    """Authenticate local regional bytes and their exact extraction envelope."""
+    import math
+    assert a.regional_manifest_sha and sha(a.regional_manifest)==a.regional_manifest_sha
+    m=json.loads(a.regional_manifest.read_text())
+    assert m["schema"]==1 and m["status"]=="regional-source-inputs-not-certified"
+    assert m["planSha256"]==sha(a.plan) and m["sourceSha256"]==a.source_sha
+    assert m["marginMeters"]>=15000 and m["strategy"]=="complete_ways"
+    rows=[(ident,r) for ident,r in m["regions"].items() if a.shard in r["shards"]]
+    assert len(rows)==1
+    ident,r=rows[0]
+    assert re.fullmatch(r"r-?\\d+_-?\\d+",ident) and re.fullmatch(r"[a-f0-9]{64}",r["sha256"])
+    assert r["key"]==f"sources/osm/cw5-regions/v1/{a.source_sha}/{ident}/{r['sha256']}.osm.pbf"
+    assert a.source.stat().st_size==r["bytes"] and sha(a.source)==r["sha256"]
+    s=min(pack.bounds(k)[0] for k in keys);w=min(pack.bounds(k)[1] for k in keys)
+    n=max(pack.bounds(k)[2] for k in keys);e=max(pack.bounds(k)[3] for k in keys)
+    dy=pack.HALO/110540;dx=pack.HALO/(111000*math.cos(math.radians(n+dy)))
+    rw,rs,reast,rn=r["bbox"]
+    assert rw<=w-dx-.02 and rs<=s-dy-.02 and reast>=e+dx+.02 and rn>=n+dy+.02,"regional source does not cover requested extraction"
+    return {"regionalSourceSha256":r["sha256"],"regionalManifestSha256":a.regional_manifest_sha,"region":ident}
 def generate(a):
     plan=json.loads(a.plan.read_text())
     assert plan["status"]=="frozen-shard-plan-not-certified"
-    assert sha(a.source)==a.source_sha
     assert plan["sourceSha256"]==a.source_sha
     rev=subprocess.check_output(["git","-C",str(a.catalogue),"rev-parse","HEAD"],text=True).strip()
     assert rev==a.catalogue_commit
     national.ROOT=a.catalogue.resolve()
     keys=[tuple(map(int,x[1:].split("_"))) for x in plan["shards"][a.shard]]
+    provenance={}
+    if a.regional_manifest:
+        provenance=verified_regional_source(a,plan,keys)
+    else:
+        assert not a.regional_manifest_sha and sha(a.source)==a.source_sha
     if a.command=="demand":
         cache=TerrainDemand(a.db)
     else:
@@ -44,7 +68,7 @@ def generate(a):
         assert set(result["packs"])==set(plan["shards"][a.shard])
         statuses=json.loads((a.out/"summit-status.json").read_text())
         print("CW5_SHARD_SUMMIT_STATUS",json.dumps({"shard":a.shard,"counts":dict(__import__("collections").Counter(statuses.values()))}))
-        print("CW5_SHARD_PROVENANCE",json.dumps({"shard":a.shard,"planSha256":sha(a.plan),"catalogueCommit":rev,"sourceSha256":a.source_sha,"terrainSha256":a.terrain_sha,"notLive":True}))
+        print("CW5_SHARD_PROVENANCE",json.dumps({"shard":a.shard,"planSha256":sha(a.plan),"catalogueCommit":rev,"sourceSha256":a.source_sha,"terrainSha256":a.terrain_sha,"notLive":True,**provenance}))
 def acquire(a):
     from atlas_walk_cw5_discovery_audit import terrain
     demand=TerrainDemand(a.demand);cache=TerrainCache(a.db)
@@ -75,6 +99,8 @@ if __name__=="__main__":
         for arg in ("plan","source","catalogue","db","out"):f.add_argument("--"+arg,type=pathlib.Path,required=True)
         for arg in ("shard","source-sha","catalogue-commit"):f.add_argument("--"+arg,required=True)
         f.add_argument("--terrain-sha")
+        f.add_argument("--regional-manifest",type=pathlib.Path)
+        f.add_argument("--regional-manifest-sha")
     f=sub.add_parser("acquire");f.add_argument("--db",type=pathlib.Path,required=True);f.add_argument("--demand",type=pathlib.Path,required=True)
     f=sub.add_parser("gate")
     for arg in ("plan","out","inventory"):f.add_argument("--"+arg,type=pathlib.Path,required=True)
