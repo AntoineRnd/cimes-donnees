@@ -1,0 +1,260 @@
+{
+  "schema": 2,
+  "source": "photo-diverse-panel run 49173298917, exact filenames and place IDs from numbered HTML sheet",
+  "date": "2026-12-13",
+  "scope": "Human aesthetic feedback separate from provisional identity assessment based on filenames and audit evidence. No publication approvals.",
+  "entries": [
+    {
+      "review_number": 1,
+      "place_id": "n315555017",
+      "place": "Cascade de l'Oursière",
+      "file": "Cascade de l'Oursière - cascade de l'Oursière - btv1b10667617d.jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "name_consistent",
+      "reason": "Belle photo noir et blanc"
+    },
+    {
+      "review_number": 2,
+      "place_id": "n315555017",
+      "place": "Cascade de l'Oursière",
+      "file": "Cascade de l'Oursière - cascade de l'Oursière - btv1b106676199.jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "name_consistent",
+      "reason": "Belle aussi"
+    },
+    {
+      "review_number": 3,
+      "place_id": "w118528603",
+      "place": "Église Sainte-Claire",
+      "file": "89 Préhy (2).jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Très belle mais titre désigne Préhy"
+    },
+    {
+      "review_number": 4,
+      "place_id": "w118528603",
+      "place": "Église Sainte-Claire",
+      "file": "Eglise St Claire Hagnicourt Ardennes France.JPG",
+      "visual_feedback": "accepted",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Belle mais titre désigne Hagnicourt"
+    },
+    {
+      "review_number": 5,
+      "place_id": "w161759547",
+      "place": "Chapelle",
+      "file": "Chapel, Immaculate Conception Convent, Main Street, Oldenburg, IN76.jpg",
+      "visual_feedback": "fallback",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Moyenne; titre désigne Oldenburg, Indiana"
+    },
+    {
+      "review_number": 6,
+      "place_id": "w161759547",
+      "place": "Chapelle",
+      "file": "Chapelle2 l200.jpg",
+      "visual_feedback": "rejected",
+      "identity_assessment": "unverified",
+      "reason": "Intérieur flou; les intérieurs ne sont pas interdits en général"
+    },
+    {
+      "review_number": 7,
+      "place_id": "w80921432",
+      "place": "Bassin",
+      "file": "College de La Confiance.jpg",
+      "visual_feedback": "rejected",
+      "identity_assessment": "wrong_subject",
+      "reason": "Blason"
+    },
+    {
+      "review_number": 8,
+      "place_id": "w80921432",
+      "place": "Bassin",
+      "file": "Plaza (Maurice).jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "wrong_subject",
+      "reason": "Bâtiment, pas bassin ni lavoir"
+    },
+    {
+      "review_number": 9,
+      "place_id": "n3623914619",
+      "place": "Alfred Fredet",
+      "file": "Tombe Alfred Fredet.jpg",
+      "visual_feedback": "unrated",
+      "identity_assessment": "wrong_subject",
+      "reason": "Tombe, pas fontaine"
+    },
+    {
+      "review_number": 10,
+      "place_id": "n3623914619",
+      "place": "Alfred Fredet",
+      "file": "Tombe Alfred Fredet detail.jpg",
+      "visual_feedback": "unrated",
+      "identity_assessment": "wrong_subject",
+      "reason": "Tombe, pas fontaine"
+    },
+    {
+      "review_number": 11,
+      "place_id": "w218919301",
+      "place": "Château de Cabarot",
+      "file": "Porte d'église ST GEOIRE EN VALDAINE.JPG",
+      "visual_feedback": "unrated",
+      "identity_assessment": "wrong_subject",
+      "reason": "Porte d'église, pas château"
+    },
+    {
+      "review_number": 12,
+      "place_id": "w265401597",
+      "place": "Fresque",
+      "file": "Le Grand-Lemps Fresque.jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "name_geo_consistent",
+      "reason": "Fresque acceptable"
+    },
+    {
+      "review_number": 13,
+      "place_id": "w265401597",
+      "place": "Fresque",
+      "file": "Chiesa di San Martino, interno (Vigodarzere) 02.jpg",
+      "visual_feedback": "rejected",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Très moche; titre désigne Vigodarzere"
+    },
+    {
+      "review_number": 14,
+      "place_id": "w265401597",
+      "place": "Fresque",
+      "file": "Fresque du nymphée souterrain de la villa Livia - Musée national romain - mur nord-ouest - large.jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "wrong_subject",
+      "reason": "Belle mais mauvaise fresque"
+    },
+    {
+      "review_number": 15,
+      "place_id": "n12695950712",
+      "place": "Roche Corbière",
+      "file": "Plaque descriptive du barrage du Gouffre d'Enfer.jpg",
+      "visual_feedback": "fallback",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Acceptable visuellement mais plaque d'un autre site probable"
+    },
+    {
+      "review_number": 16,
+      "place_id": "n2076528814",
+      "place": "Calvaire",
+      "file": "Avignon - Allée Abbé Georges Durand - View SW towards Calvary in front of Avignon Cathedral - Clock tower of Avignon Town Hall.jpg",
+      "visual_feedback": "fallback",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Pas folle; titre désigne Avignon"
+    },
+    {
+      "review_number": 17,
+      "place_id": "n2076528814",
+      "place": "Calvaire",
+      "file": "Avignon - Montée des Canons near Avignon Cathedral's Calvary - Panorama Overview on Place du Palais 06.jpg",
+      "visual_feedback": "preferred",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Meilleure visuellement; titre désigne Avignon"
+    },
+    {
+      "review_number": 18,
+      "place_id": "w135647320",
+      "place": "Citadelle de Montmélian",
+      "file": "Vestige de la Citadelle de Montmélian (2017).JPG",
+      "visual_feedback": "accepted",
+      "identity_assessment": "name_geo_consistent",
+      "reason": "Bonne mais sujet moins évident"
+    },
+    {
+      "review_number": 19,
+      "place_id": "w135647320",
+      "place": "Citadelle de Montmélian",
+      "file": "Vestiges de la Citadelle de Montmélian (2017).JPG",
+      "visual_feedback": "preferred",
+      "identity_assessment": "name_geo_consistent",
+      "reason": "Très jolie, préférée"
+    },
+    {
+      "review_number": 20,
+      "place_id": "w135647320",
+      "place": "Citadelle de Montmélian",
+      "file": "Vestige Souterrain 1 Bastion sud de Montmélian (juin 2025).JPG",
+      "visual_feedback": "rejected",
+      "identity_assessment": "name_consistent",
+      "reason": "Non"
+    },
+    {
+      "review_number": 21,
+      "place_id": "w135647320",
+      "place": "Citadelle de Montmélian",
+      "file": "Vestige Souterrain 2 Bastion sud de Montmélian (juin 2025).JPG",
+      "visual_feedback": "rejected",
+      "identity_assessment": "name_consistent",
+      "reason": "Intérieur peu lisible"
+    },
+    {
+      "review_number": 22,
+      "place_id": "w357850497",
+      "place": "Mosquée Omar ibn al Khattab",
+      "file": "Mosquée Omar ibn Al Khattab - Saint-Martin-d'Hères.jpg",
+      "visual_feedback": "preferred",
+      "identity_assessment": "name_consistent",
+      "reason": "Bien"
+    },
+    {
+      "review_number": 23,
+      "place_id": "w357850497",
+      "place": "Mosquée Omar ibn al Khattab",
+      "file": "SMH Mosquee Omar-ibn-Al-Khattab 1575.jpg",
+      "visual_feedback": "rejected",
+      "identity_assessment": "name_consistent",
+      "reason": "Horrible selon avis visuel"
+    },
+    {
+      "review_number": 24,
+      "place_id": "w357850497",
+      "place": "Mosquée Omar ibn al Khattab",
+      "file": "SMH Mosquee Omar-ibn-Al-Khattab 1586.jpg",
+      "visual_feedback": "unrated",
+      "identity_assessment": "unverified",
+      "reason": "Non ouverte"
+    },
+    {
+      "review_number": 25,
+      "place_id": "n7141595694",
+      "place": "Porte Neuve",
+      "file": "Détail de la porte à Monteux.JPG",
+      "visual_feedback": "accepted",
+      "identity_assessment": "suspected_mismatch",
+      "reason": "Acceptable visuellement; titre désigne Monteux"
+    },
+    {
+      "review_number": 26,
+      "place_id": "n7141595694",
+      "place": "Porte Neuve",
+      "file": "Neige Porte Neuve.JPG",
+      "visual_feedback": "preferred",
+      "identity_assessment": "unverified",
+      "reason": "Plus jolie; localisation à vérifier"
+    },
+    {
+      "review_number": 27,
+      "place_id": "a2962209202",
+      "place": "Mine de Brandes",
+      "file": "Site minier des Brandes, Huez, France-1.jpg",
+      "visual_feedback": "preferred",
+      "identity_assessment": "name_geo_consistent",
+      "reason": "Belle vue; doute utilisateur sur visibilité des mines"
+    },
+    {
+      "review_number": 28,
+      "place_id": "a2962209202",
+      "place": "Mine de Brandes",
+      "file": "Site minier des Brandes, Huez, France-10.jpg",
+      "visual_feedback": "accepted",
+      "identity_assessment": "name_geo_consistent",
+      "reason": "Belle mais sujet moins évident"
+    }
+  ]
+}
