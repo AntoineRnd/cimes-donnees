@@ -8,6 +8,7 @@ P.add_argument('--national',action='store_true')
 P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
 P.add_argument('--offset',type=int,default=0)
+P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
 a=P.parse_args()
@@ -128,11 +129,28 @@ for path in paths:
     if path.name=='index.json':continue
     for p in json.loads(path.read_text()).get('elements',[]):
         if a.grenoble and distance(p)>10:continue
+        if a.diverse and distance(p)>45:continue
         if a.name and norm(a.name).strip() not in norm(p.get('n','')):continue
         places.setdefault(str(p['id']),p)
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
 queue=sorted(places.values(),key=lambda p:(bool(p.get('img')),str(p['id'])))
+if a.diverse:
+    import hashlib
+    groups=collections.defaultdict(list)
+    for p in queue:
+        category=str(p.get('c') or p.get('f') or 'autre')
+        if category in ('parc','monument'):
+            continue
+        groups[category].append(p)
+    for g in groups.values():
+        g.sort(key=lambda p:(bool(p.get('img')), distance(p)<10, hashlib.sha256(str(p['id']).encode()).hexdigest()))
+    preferred=['sommet','col','cascade','lac','reserve','grotte','eglise','chapelle','lavoir','fontaine','chateau','ruines','pont','curiosite','belvedere','musee']
+    keys=sorted(groups,key=lambda k:(preferred.index(k) if k in preferred else len(preferred),k))
+    queue=[]
+    while any(groups.values()):
+        for k in keys:
+            if groups[k]: queue.append(groups[k].pop(0))
 for p in queue[a.offset:a.offset+a.limit]:
     candidates=search(p)
     rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
@@ -151,17 +169,25 @@ report['missing_without_candidates']=sum(not r['existing'] and not r['candidates
 report['offset']=a.offset
 report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
+report['sample_mode']='diverse_categories_within_45km' if a.diverse else 'default'
+report['sample_types']=dict(collections.Counter(r['type'] for r in rows))
 # A local HTML contact sheet makes visual review possible without downloading
 # any image into the app. No candidate is approved by creating this sheet.
 import html
 def esc(v): return html.escape(str(v or ''),quote=True)
 parts=['<!doctype html><meta charset="utf-8"><title>CIMES - revue photos</title><style>body{font:16px system-ui;background:#f8f3ea;color:#173d30;margin:24px}section{border-bottom:1px solid #ccc;padding:15px 0}.grid{display:flex;flex-wrap:wrap;gap:12px}article{width:240px;background:white;padding:10px;border-radius:8px}img{width:240px;height:150px;object-fit:contain;background:#eee}small{display:block;overflow-wrap:anywhere}</style><h1>CIMES - revue visuelle des photos</h1><p>Aucune validation automatique. Vérifier le lieu, le sujet et les droits.</p>']
+photo_number=0
 for row in rows:
     cs=[c for c in row['candidates'] if c.get('thumb') and (c.get('quality') in ('priority_review','review') or c.get('visual_feedback') in ('preferred','accepted','rejected') or 'existing' in c.get('sources',[]))]
+    if a.diverse:
+        others=[c for c in row['candidates'] if c.get('thumb') and c.get('quality')=='weak' and c not in cs]
+        others.sort(key=lambda c:(not ('commons-name' in c.get('sources',[]) and 'commons-geo' in c.get('sources',[])), 'commons-name' not in c.get('sources',[])))
+        cs=sorted(cs,key=lambda c:({'priority_review':0,'review':1,'weak':2,'reject':3}.get(c.get('quality'),4)))[:2]+others[:2]
     if not cs: continue
     parts.append('<section><h2>'+esc(row['name'])+' - '+esc(row['type'])+'</h2><small>'+esc(row['id'])+' | '+esc(row['lat'])+', '+esc(row['lon'])+'</small><div class="grid">')
     for c in cs:
-        parts.append('<article><a href="'+esc(c['page'])+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(c['thumb'])+'"></a><b>'+esc(c['quality'])+'</b><small>'+esc(c.get('file'))+'</small><small>'+esc(c.get('artist'))+' | '+esc(c['lic'])+'</small><small>'+esc(', '.join(c.get('sources',[])))+'</small></article>')
+        photo_number+=1
+        parts.append('<article><strong>Photo '+str(photo_number).zfill(2)+'</strong><a href="'+esc(c['page'])+'"><img loading="lazy" referrerpolicy="no-referrer" src="'+esc(c['thumb'])+'"></a><b>'+esc(c['quality'])+'</b><small>'+esc(c.get('file'))+'</small><small>'+esc(c.get('artist'))+' | '+esc(c['lic'])+'</small><small>'+esc(', '.join(c.get('sources',[])))+'</small></article>')
     parts.append('</div></section>')
 pathlib.Path('photo-review.html').write_text(''.join(parts),encoding='utf-8')
 pathlib.Path(a.output).write_text(json.dumps(report,ensure_ascii=False,indent=2))
