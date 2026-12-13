@@ -1,18 +1,19 @@
 """Experimental discovery attachments. A row is one directed 20m witness,
 with paired entrance and exit costs on real graph edges; no centre snap.
-Only one witness is chosen per place for this prototype. Not a live format."""
+Up to three spatially separated, independently paired witnesses. Not a live format."""
 import collections,json,math,subprocess
 import atlas_walk_graph as graph
 from atlas_walk_corridor_audit import dijkstra
 from atlas_walk_cw5_discovery_audit import ROOT,site_bounds
 
-def witness(place,local,nodes,edges,owner,inner,home,partition_key):
+def witness(place,local,nodes,edges,owner,inner,home,partition_key,max_approaches=1,terrain_cache=None,grade_unknown=()):
     # Summit certification needs a versioned terrain cache, not live API calls.
-    if (place.get("t") or place.get("c"))=="sommet":return None,"summit-terrain-pending"
+    summit=(place.get("t") or place.get("c"))=="sommet"
+    if summit and terrain_cache is None:return None,"summit-terrain-pending"
     w,s,e,n=site_bounds(place)
     if graph.length((s,w),(n,e))>10000:return None,"geometry-too-large"
     pts=[];lookup={};arr=collections.defaultdict(dict);dep=collections.defaultdict(dict)
-    links=collections.defaultdict(dict)
+    links=collections.defaultdict(dict);uncertain=set()
     def add(key,p):
         if key not in lookup:lookup[key]=len(pts);pts.append([*p,None])
         return lookup[key]
@@ -32,6 +33,7 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key):
             if not(s<=v[0]<=n and w<=v[1]<=e):prev=None;continue
             k=("node",a) if j==0 else ("node",b) if j==parts else (a,b,j)
             i=add(k,v)
+            if summit and (a,b) in grade_unknown:uncertain.add(i)
             # Direction is preserved at every entry/exit. Exact endpoints may
             # be reached by other incident edges without traversing this edge.
             if d>=0:
@@ -45,14 +47,39 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key):
                 if d<=0:links[i][prev]=(length/parts,weight/parts)
             prev=i
     if len(pts)<2:return None,"no-samples"
+    if summit:
+        from atlas_walk_cw5_discovery_audit import terrain
+        # Benchmark-only targeted acquisition. Persist exact coordinates and
+        # elevations; production generator must supply an immutable cache.
+        relevant=[i for i,q in enumerate(pts) if i not in uncertain and graph.length(q[:2],(place["lat"],place["lon"]))<=62]
+        queries=[[place["lat"],place["lon"]]]+[pts[i][:2] for i in relevant]
+        cache_key=json.dumps(queries,separators=(",",":"))
+        saved=terrain_cache.get(place["id"])
+        if saved is None:
+            values,source=terrain(queries)
+            saved={"queries":queries,"elevations":values,"source":source}
+            terrain_cache[place["id"]]=saved
+        if json.dumps(saved["queries"],separators=(",",":"))!=cache_key:return None,"summit-cache-mismatch"
+        values=saved["elevations"]
+        if len(values)!=len(queries) or values[0] is None:return None,"summit-terrain-unavailable"
+        place=dict(place);place["ele"]=place.get("ele") if isinstance(place.get("ele"),(int,float)) else values[0]
+        for i,z in zip(relevant,values[1:]):pts[i][2]=z
     raw=subprocess.check_output(["node",str(ROOT/"cw5-discovery-qualify.cjs")],input=json.dumps([{"id":place["id"],"place":place,"points":pts}]),text=True)
     valid=json.loads(raw)[0]["qualified"]
+    if summit:valid=[ok and q[2] is not None and i not in uncertain for i,(ok,q) in enumerate(zip(valid,pts))]
     adj={a:[(b,v[0]) for b,v in row.items() if valid[b]] for a,row in links.items() if valid[a]}
     # Choose a single connected witness, independently of any player's camp.
     # A shortest path of at least 20m cannot be manufactured by repeating spurs.
     center=(place["lat"],place["lon"])
     starts=sorted((i for i in adj if arr[i]),key=lambda i:(graph.length(pts[i][:2],center),i))
+    selected=[];selected_points=[]
+    def bearing(i):
+        p=pts[i];return math.atan2((p[1]-center[1])*math.cos(math.radians(center[0])),p[0]-center[0])
+    def separated(i):
+        # Distinct candidate sides, not a claim of distinct physical entrances.
+        return all(graph.length(pts[i][:2],pts[j][:2])>=15 and abs((bearing(i)-bearing(j)+math.pi)%(2*math.pi)-math.pi)>=math.pi/3 for j in selected_points)
     for a in starts:
+        if selected and not separated(a):continue
         ds=dijkstra(adj,[(a,0)],25)
         ends=[b for b,v in ds.items() if v>=20 and dep[b]]
         if not ends:continue
@@ -70,11 +97,14 @@ def witness(place,local,nodes,edges,owner,inner,home,partition_key):
         departure=sorted([node,cost] for node,cost in dep[b].items())
         # Row coordinates remain the exact catalogue point for version checks;
         # witness is a distinct mapped entrance/exit, never a virtual connector.
-        return [place["id"],round(center[0]*1e6),round(center[1]*1e6),arrival,departure,
-                {"rule":"discovery-witness-v1","sampledMeters":round(ds[b],3),
-                 "entry":[round(x*1e6) for x in pts[a][:2]],"exit":[round(x*1e6) for x in pts[b][:2]],
-                 "sampleCount":len(chain)}],"witness"
-    return None,"no-20m-witness"
+        meta={"rule":"discovery-witness-v1","sampledMeters":round(ds[b],3),
+              "entry":[round(x*1e6) for x in pts[a][:2]],"exit":[round(x*1e6) for x in pts[b][:2]],"sampleCount":len(chain)}
+        selected.append([arrival,departure,meta]);selected_points.append(a)
+        if len(selected)>=max_approaches:break
+    if not selected:return None,"no-20m-witness"
+    row=[place["id"],round(center[0]*1e6),round(center[1]*1e6),*selected[0]]
+    if max_approaches>1:row.append(selected[1:])
+    return row,"witness"
 
 def selftest():
     from atlas_walk_partition import key
