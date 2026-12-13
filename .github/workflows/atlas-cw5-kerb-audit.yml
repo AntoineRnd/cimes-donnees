@@ -1,0 +1,161 @@
+name: CW5 isolated kerb before-after
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - 'scripts/atlas_walk_cw5_kerb_audit.py'
+      - 'scripts/cw5-kerb-reference-probes.json'
+      - '.github/workflows/atlas-cw5-kerb-audit.yml'
+  workflow_dispatch:
+    inputs:
+      download_source:
+        description: "Run the real diagnostic from verified cache or private R2 object"
+        type: boolean
+        default: false
+      source_transport:
+        description: "Use private R2 (default) or explicitly retry Geofabrik"
+        type: choice
+        options: [r2, geofabrik]
+        default: r2
+permissions:
+  contents: read
+concurrency:
+  group: cw5-kerb-audit
+  cancel-in-progress: false
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5'
+      - run: |
+          python scripts/atlas_walk_graph.py --selftest
+          python scripts/atlas_walk_cw5_exclusion_diagnostic.py --selftest
+          python scripts/atlas_walk_cw5_kerb_audit.py --selftest
+  pinned-source:
+    needs: targeted
+    # Explicit push opt-in also works when this experimental workflow is not on main.
+    if: (github.event_name == 'workflow_dispatch' && inputs.download_source == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[cw5-kerb-source]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OSM_SNAPSHOT: france-261201.osm.pbf
+      SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Install local diagnostic dependencies
+        run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - name: Restore exact verified source cache
+        id: source-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
+      - name: Fetch exact source with bounded resumable transfer
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+          R2_BUCKET: cimes-atlas
+          R2_SOURCE_KEY: sources/osm/france-261201.osm.pbf
+          SOURCE_TRANSPORT: ${{ inputs.source_transport || 'r2' }}
+        run: |
+          mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
+          cd /tmp/cw5-source
+          expected_size=5126827560
+          if [[ ! -f "$OSM_SNAPSHOT" ]]; then
+            if [[ "$SOURCE_TRANSPORT" == "r2" ]]; then
+              # Use the existing repository credentials, not a local user's token.
+              # Read-only HEAD + signed GET of the exact immutable input.
+              if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" ]]; then
+                echo "::error::Existing R2 repository credentials are missing."
+                exit 1
+              fi
+              url=$(python - <<'PY'
+          import os
+          import boto3
+          from botocore.config import Config
+          from botocore.exceptions import BotoCoreError, ClientError
+          s3 = boto3.client("s3", endpoint_url=os.environ["R2_ENDPOINT"],
+                            region_name="auto",
+                            config=Config(signature_version="s3v4",
+                                          s3={"addressing_style": "path"},
+                                          request_checksum_calculation="when_required",
+                                          response_checksum_validation="when_required",
+                                          connect_timeout=15, read_timeout=60,
+                                          retries={"mode": "standard", "total_max_attempts": 4}))
+          obj = {"Bucket": os.environ["R2_BUCKET"], "Key": os.environ["R2_SOURCE_KEY"]}
+          try:
+              meta = s3.head_object(**obj)
+              if meta["ContentLength"] != 5126827560:
+                  raise SystemExit("R2 source size mismatch")
+              print(s3.generate_presigned_url("get_object", Params=obj, ExpiresIn=21600, HttpMethod="GET"))
+          except (BotoCoreError, ClientError) as exc:
+              raise SystemExit("R2 source authentication or HEAD failed: " + type(exc).__name__)
+          PY
+              )
+              echo "::add-mask::$url"
+            elif [[ "$SOURCE_TRANSPORT" == "geofabrik" ]]; then
+              url="https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+            else
+              exit 1
+            fi
+            echo "Source transport: $SOURCE_TRANSPORT (URL redacted)"
+            # 6 x 40 minutes max; resume byte ranges, never restart an existing payload.
+            for attempt in 1 2 3 4 5 6; do
+              before=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              echo "Transfer attempt $attempt/6 from byte $before"
+              if curl --silent --fail --location --proto '=https' --proto-redir '=https' --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize "$expected_size" --continue-at - -o "$OSM_SNAPSHOT.part" "$url"; then
+                break
+              else
+                rc=$?
+                echo "Transfer returned curl status $rc (URL redacted)"
+              fi
+              after=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              if [[ "$after" == "$expected_size" ]]; then break; fi
+              if (( after < before || after > expected_size )); then exit 1; fi
+              case "$rc" in
+                5|6|7|18|28|52|55|56) ;;
+                *) exit "$rc" ;;
+              esac
+              if [[ "$attempt" == 6 ]]; then exit "$rc"; fi
+              sleep 15
+            done
+            test "$(stat -c %s "$OSM_SNAPSHOT.part")" = "$expected_size"
+            echo "$SOURCE_SHA  $OSM_SNAPSHOT.part" | sha256sum -c -
+            mv "$OSM_SNAPSHOT.part" "$OSM_SNAPSHOT"
+          fi
+          test "$(stat -c %s "$OSM_SNAPSHOT")" = "$expected_size"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-exclusions/source-info.txt
+      - name: Save verified source before diagnostics
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
+      - name: Compare 36 frozen routes before and after the kerb-only change
+        run: |
+          python scripts/atlas_walk_cw5_kerb_audit.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-kerb-reference-probes.json --out /tmp/cw5-exclusions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-kerb-before-after-not-certified
+          path: /tmp/cw5-exclusions/
+          retention-days: 7
+          if-no-files-found: warn
