@@ -7,6 +7,11 @@ on:
       - 'scripts/cw5-exclusion-probes.json'
       - '.github/workflows/atlas-cw5-exclusion-diagnostic.yml'
   workflow_dispatch:
+    inputs:
+      download_source:
+        description: "Run the real diagnostic (cache or long pinned source transfer)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -28,9 +33,9 @@ jobs:
           python -m py_compile scripts/atlas_walk_cw5_exclusion_batch.py
   pinned-source:
     needs: targeted
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cw5-real-exclusions]')
+    if: github.event_name == 'workflow_dispatch' && inputs.download_source == true
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 300
     env:
       OSM_SNAPSHOT: france-261201.osm.pbf
       SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
@@ -44,35 +49,52 @@ jobs:
           sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
           sudo apt-get install -y -qq osmium-tool
           python -m pip install 'osmium>=4,<5'
-      - name: Fetch exact source (bounded connection retries, no newer snapshot)
+      - name: Restore exact verified source cache
+        id: source-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
+      - name: Fetch exact source with bounded resumable transfer
         run: |
           mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
           cd /tmp/cw5-source
-          # Recover from transient connection failures before any payload arrives.
-          # Never re-download a partial or complete multi-GB payload in this run.
           url="https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
-          for attempt in 1 2 3 4; do
-            echo "Source connection attempt $attempt/4"
-            if curl -fL --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize 10000000000 -o "$OSM_SNAPSHOT.part" "$url"; then
-              mv "$OSM_SNAPSHOT.part" "$OSM_SNAPSHOT"
-              break
-            else
-              rc=$?
-            fi
-            if [[ -s "$OSM_SNAPSHOT.part" ]]; then
-              echo "::error::Transfer stopped after receiving data; no full repeat in this run."
-              exit "$rc"
-            fi
-            case "$rc" in
-              5|6|7|28) ;;
-              *) exit "$rc" ;;
-            esac
-            if [[ "$attempt" == 4 ]]; then exit "$rc"; fi
-            sleep "$((attempt * 15))"
-          done
-          test -s "$OSM_SNAPSHOT"
+          expected_size=5126827560
+          if [[ ! -f "$OSM_SNAPSHOT" ]]; then
+            # 6 x 40 minutes max; resume byte ranges, never restart an existing payload.
+            for attempt in 1 2 3 4 5 6; do
+              before=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              echo "Transfer attempt $attempt/6 from byte $before"
+              if curl -fL --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize "$expected_size" --continue-at - -o "$OSM_SNAPSHOT.part" "$url"; then
+                break
+              else
+                rc=$?
+              fi
+              after=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              if [[ "$after" == "$expected_size" ]]; then break; fi
+              if (( after < before || after > expected_size )); then exit 1; fi
+              case "$rc" in
+                5|6|7|18|28|52|55|56) ;;
+                *) exit "$rc" ;;
+              esac
+              if [[ "$attempt" == 6 ]]; then exit "$rc"; fi
+              sleep 15
+            done
+            test "$(stat -c %s "$OSM_SNAPSHOT.part")" = "$expected_size"
+            echo "$SOURCE_SHA  $OSM_SNAPSHOT.part" | sha256sum -c -
+            mv "$OSM_SNAPSHOT.part" "$OSM_SNAPSHOT"
+          fi
+          test "$(stat -c %s "$OSM_SNAPSHOT")" = "$expected_size"
           echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
           osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-exclusions/source-info.txt
+      - name: Save verified source before diagnostics
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
       - name: Extract and analyse fixed public audit probes
         run: |
           python scripts/atlas_walk_cw5_exclusion_batch.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-exclusion-probes.json --out /tmp/cw5-exclusions
