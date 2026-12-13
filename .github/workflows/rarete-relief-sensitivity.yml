@@ -1,0 +1,45 @@
+name: CIMES nationwide summit relief and rarity sensitivity
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - scripts/rarete_relief_sensitivity.py
+      - .github/workflows/rarete-relief-sensitivity.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-relief-sensitivity
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplusplus-comparaison-not-live
+          run-id: 49163087217
+          github-token: ${{ github.token }}
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-nature-direct-evidence-not-live
+          run-id: 49165742374
+          github-token: ${{ github.token }}
+          path: /tmp/nature
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'rasterio>=1.4,<2'
+      - run: python3 -u scripts/rarete_relief_sensitivity.py --candidate /tmp/candidate --nature /tmp/nature --out /tmp/relief --tiles /tmp/relief-dem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-relief-sensitivity-not-live
+          path: /tmp/relief
+          if-no-files-found: warn
+          retention-days: 90
