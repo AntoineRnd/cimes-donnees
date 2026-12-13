@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""A+ intermediate: immutable candidate assignments, duplicate review and territory index.
+Read only public pinned catalogue snapshots and existing geometry; write staging only.
+No OSM download, no automatic deduplication or production publication.
+"""
+import argparse, collections, csv, hashlib, json, math, pathlib, re, unicodedata
+import h3
+from shapely.geometry import Polygon, Point
+from shapely import make_valid
+from rarete_territoriale_simulation import L, named, summit, classify, promotion_evidence, distance, GEN_ALL
+
+def digest(o):
+    return hashlib.sha256(json.dumps(o,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+def write(path,o):
+    path.write_text(json.dumps(o,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+def norm(s):
+    return " ".join(re.sub(r"[^a-z0-9]+"," ",unicodedata.normalize("NFKD",s.casefold()).encode("ascii","ignore").decode()).split())
+def load(root):
+    entries={}; versions={}; repeats=0; conflicts=[]
+    for f in sorted(root.glob("*/lieux/index.json")):
+        j=json.loads(f.read_text()); versions[f.parent.parent.name]={"version":j["version"],"total":j["total"]}
+    assert len(versions)==22, versions
+    for f in sorted(root.glob("*/lieux/*.json")):
+        if f.name=="index.json":continue
+        for p in json.loads(f.read_text())["elements"]:
+            k=p["id"]
+            if k in entries:
+                repeats+=1
+                old=entries[k]
+                if any(old.get(field)!=p.get(field) for field in ("n","c","lat","lon","wd","mh","sl")):
+                    conflicts.append({"id":k,"first":old,"other":p})
+                continue
+            entries[k]=p
+    return entries,versions,repeats,conflicts
+def eligible(p):
+    return named(p) and not p.get("ret") and not p.get("private") and p.get("access") not in ("private","no") and p.get("acc") not in ("private","no")
+def geometry_tile(root,tile):
+    result={}
+    for folder in ("atlas-communes","atlas-arrondissements"):
+        path=root/folder/(tile+".json")
+        if not path.exists():continue
+        for code,c in json.loads(path.read_text())["communes"].items():
+            if code in ("75056","69123","13055"):continue
+            parts=[]
+            for poly in c["polygons"]:
+                if poly and len(poly[0])>=4:
+                    g=make_valid(Polygon(poly[0],poly[1:]))
+                    if not g.is_empty:parts.append(g)
+            if parts:result[code]=(c["name"],parts)
+    return result
+def territory(point,geoms):
+    # Covers includes boundary; ambiguous points are explicitly unresolved.
+    found=[code for code,(_,parts) in geoms.items() if any(g.covers(point) for g in parts)]
+    return found[0] if len(found)==1 else None
+def duplicate_review(entries,mapping):
+    by_q=collections.defaultdict(list); by_name=collections.defaultdict(list)
+    for p in entries.values():
+        if not named(p):continue
+        if re.fullmatch(r"Q[0-9]+",str(p.get("wd",""))):by_q[p["wd"]].append(p)
+        if not GEN_ALL.fullmatch(p["n"].strip()):
+            k=norm(p["n"])
+            if k:by_name[k].append(p)
+    pairs={}
+    def add(a,b,reason):
+        key=tuple(sorted((a["id"],b["id"])))
+        d=distance(a,(b["lat"],b["lon"]))
+        if key not in pairs:
+            pairs[key]={"a":key[0],"b":key[1],"metres":round(d*1000),"reasons":[]}
+        pairs[key]["reasons"].append(reason)
+    for group in by_q.values():
+        # A reused QID across distant places is still review material, not proof.
+        if len(group)>40:continue
+        for i,p in enumerate(group):
+            for q in group[i+1:]:add(p,q,"same-wikidata")
+    for group in by_name.values():
+        grid=collections.defaultdict(list)
+        for p in group:
+            y=math.floor(p["lat"]/.002);x=math.floor(p["lon"]/.003)
+            for dy in (-1,0,1):
+                for dx in (-1,0,1):
+                    for q in grid[y+dy,x+dx]:
+                        if distance(p,(q["lat"],q["lon"]))<=.150:add(p,q,"same-name-within-150m")
+            grid[y,x].append(p)
+    rows=[]
+    for k,item in sorted(pairs.items()):
+        a,b=(entries[i] for i in k)
+        rows.append({**item,"name_a":a["n"],"name_b":b["n"],"kind_a":a.get("c"),"kind_b":b.get("c"),"wd_a":a.get("wd"),"wd_b":b.get("wd"),"rarity_a":mapping[a["id"]],"rarity_b":mapping[b["id"]]})
+    return rows, {k:len(v) for k,v in by_q.items() if len(v)>40}
+def tests():
+    a={"id":"a","n":"Mont Jalla","c":"sommet","lat":45.2,"lon":5.7}
+    b={**a,"id":"b","lon":5.7001}
+    c={**a,"id":"c","lon":6.2}
+    rows,_=duplicate_review({p["id"]:p for p in (a,b,c)},{"a":"remarquable","b":"classique","c":"remarquable"})
+    assert len(rows)==1 and rows[0]["a"]=="a"
+    assert territory(Point(1,1),{"a":("A",[Polygon([(0,0),(2,0),(2,2),(0,2)])])})=="a"
+    assert territory(Point(1,1),{}) is None
+    assert not eligible({**a,"acc":"private"})
+def main():
+    tests()
+    ap=argparse.ArgumentParser();ap.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));ap.add_argument("--live",required=True,type=pathlib.Path);ap.add_argument("--out",required=True,type=pathlib.Path);a=ap.parse_args()
+    for src in (a.source,a.live):assert not a.out.resolve().is_relative_to(src.resolve())
+    a.out.mkdir(parents=True,exist_ok=True)
+    source,versions,repeats,conflicts=load(a.source)
+    live,live_versions,live_repeats,live_conflicts=load(a.live)
+    baseline=json.loads((a.source/"rarete/rarete-par-lieu-corrigee.json").read_text())
+    assert digest(baseline)=="a791d77f1e0999fad00aa5ffd632ef030ca6880b457f1b5940d42c38fbf1702a"
+    assert set(baseline)=={k for k,p in source.items() if named(p)}
+    mapping={k:L[classify(p,L.index(baseline[k]))[5]] for k,p in source.items() if k in baseline}
+    assert collections.Counter(mapping.values())=={"classique":124193,"remarquable":43759,"exceptionnelle":13789}
+    assert all(L.index(mapping[k])>=L.index(v) for k,v in baseline.items())
+    assert all(mapping[k]!="classique" for k,p in source.items() if summit(p))
+    sha=digest(mapping);write(a.out/"candidate-rarity.json",mapping)
+    duplicates,oversize=duplicate_review(source,mapping)
+    write(a.out/"duplicate-review.json",{"pairs":duplicates,"oversize_wikidata_groups":oversize})
+    promotions=[]
+    for k,p in source.items():
+        if k not in baseline:continue
+        if mapping[k]=="exceptionnelle" and baseline[k]!="exceptionnelle":
+            promotions.append({"id":k,"name":p["n"],"category":p.get("c"),"old":baseline[k],"mh":p.get("mh",0),"sl":p.get("sl",0),"acc":p.get("acc"),"wd":p.get("wd"),"evidence":promotion_evidence(p,1)})
+    write(a.out/"exceptional-promotions-review.json",promotions)
+    # Index the exact same named, eligible IDs. Include empty communes and arrondissements.
+    index={}
+    for folder in ("atlas-communes","atlas-arrondissements"):
+        for f in sorted((a.source/folder).glob("*.json")):
+            if f.name=="index.json":continue
+            for code,c in json.loads(f.read_text())["communes"].items():
+                if code not in ("75056","69123","13055"):index.setdefault(code,{"name":c["name"],"ids":[[],[],[]]})
+    points=collections.defaultdict(list); excluded=[]; unresolved=[]
+    for k,p in source.items():
+        if not eligible(p):excluded.append(k);continue
+        points[h3.latlng_to_cell(p["lat"],p["lon"],5)].append(p)
+    for tile,items in sorted(points.items()):
+        geoms=geometry_tile(a.source,tile)
+        for p in items:
+            k=p["id"];code=territory(Point(p["lon"],p["lat"]),geoms)
+            if code is None:unresolved.append(k);continue
+            index[code]["ids"][L.index(mapping[k])].append(k)
+    assigned=set()
+    for c in index.values():
+        for i,ids in enumerate(c["ids"]):
+            ids.sort()
+            for k in ids:
+                assert k not in assigned and mapping[k]==L[i]
+                assigned.add(k)
+        c["counts"]=[len(ids) for ids in c["ids"]]
+    assert len(assigned)+len(excluded)+len(unresolved)==len(source)
+    assert assigned.isdisjoint(unresolved) and assigned.isdisjoint(excluded)
+    write(a.out/"territory-index-candidate.json",{"schema":1,"status":"staging-not-live","rarity_sha256":sha,"catalogue_versions":versions,"rarities":L,"territories":index,"unresolved_ids":sorted(unresolved)})
+    overlap=set(source)&set(live)
+    changed=[k for k in sorted(overlap) if any(source[k].get(f)!=live[k].get(f) for f in ("n","c","lat","lon","wd","mh","sl","acc","unnamed"))]
+    write(a.out/"live-diff.json",{"only_enriched":sorted(set(source)-set(live)),"only_live":sorted(set(live)-set(source)),"changed":changed,"same_id_conflicts_enriched":conflicts,"same_id_conflicts_live":live_conflicts})
+    witnesses={code:{"name":index[code]["name"],"counts":index[code]["counts"]} for code in ("38516","38185","75001","69123","29232","33009","28422","26049") if code in index}
+    report={"status":"staging-not-live","rarity_sha256":sha,"rarity_counts":dict(collections.Counter(mapping.values())),"duplicate_pairs":len(duplicates),"duplicate_rarity_disagreement":sum(x["rarity_a"]!=x["rarity_b"] for x in duplicates),"oversize_qid_groups":len(oversize),"promotions_by_evidence":dict(collections.Counter(p["evidence"] for p in promotions)),"classified_mh_by_category":dict(collections.Counter(p["category"] for p in promotions if p["evidence"]=="monument-historique-classe")),"territories":len(index),"assigned":len(assigned),"excluded":len(excluded),"unresolved":len(unresolved),"territory_witnesses":witnesses,"catalogue_comparison":{"enriched":len(source),"live":len(live),"only_enriched":len(set(source)-set(live)),"only_live":len(set(live)-set(source)),"changed":len(changed),"same_id_conflicts_enriched":len(conflicts),"same_id_conflicts_live":len(live_conflicts)},"limitations":["Potential duplicates are reviewed, never automatically merged. No local rarity quotas.","Territorial polygons are the existing simplified administrative contours; ambiguous points are not counted.","Catalogue inventory is not pedestrian access certification; explicit private/no excluded.","Enriched and live catalogue reconciliation is required before publication. No app or live data change."]}
+    write(a.out/"report.json",report)
+    print(json.dumps(report,ensure_ascii=False),flush=True)
+if __name__=="__main__":main()

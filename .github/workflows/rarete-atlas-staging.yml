@@ -1,0 +1,34 @@
+name: CIMES A+ intermediate - audit and territory index staging
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_atlas_staging.py','.github/workflows/rarete-atlas-staging.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rarete-atlas-staging
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            enrichi
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: live-pinned
+          persist-credentials: false
+          sparse-checkout: data
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
+      - run: python3 scripts/rarete_atlas_staging.py --live live-pinned/data --out /tmp/rarete-atlas-staging
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rarete-Aplus-territoires-audit-not-live
+          path: /tmp/rarete-atlas-staging
+          retention-days: 14
