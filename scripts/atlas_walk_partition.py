@@ -139,7 +139,7 @@ def selftest():
     ed[1,3,1]=12
     assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
-def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False,discovery_witness=False,max_approaches=1,reference_ids=None,terrain_cache=None):
+def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False,discovery_witness=False,max_approaches=1,reference_ids=None,terrain_cache=None,terrain_demand_only=False):
     if discovery_witness and not consolidated:raise ValueError("Witness requires consolidated graph")
     if keys_override is None:
         _,center=BENCHMARKS[city]
@@ -192,7 +192,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         for a,b,d in edges:
             for k in cw4.tiles(nodes[a],nodes[b],200):fine[k].append((a,b,d,edges[a,b,d]))
         place_rows=collections.defaultdict(list);unknown=0
-        place_reasons=collections.Counter();local_adj=adjacencies(edges)
+        place_reasons=collections.Counter();local_adj=adjacencies(edges);summit_status={}
         grade=set()
         if terrain_cache is not None:
             from atlas_walk_cw5_discovery_audit import graph_edges,local_source_evidence
@@ -203,16 +203,21 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         for p in catalogue:
             pos=(p["lat"],p["lon"]);k=key(pos)
             if k not in keys:continue
+            summit=(p.get("t") or p.get("c"))=="sommet"
+            if terrain_demand_only and not summit:continue
             local=set()
             if discovery_witness:
                 from atlas_walk_cw5_witness import witness
                 from atlas_walk_cw5_discovery_audit import site_bounds
                 x,y,z,u=site_bounds(p)
                 if graph.length((y,x),(u,z))>10000:
-                    unknown+=1;place_reasons["geometry-too-large"]+=1;continue
+                    unknown+=1;place_reasons["geometry-too-large"]+=1
+                    if summit:summit_status[p["id"]]="no-path"
+                    continue
                 for f in cw4.tiles((y,x),(u,z),200):local.update(fine.get(f,()))
                 row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key,max_approaches,terrain_cache,grade,network)
                 place_reasons[reason]+=1
+                if summit:summit_status[p["id"]]="qualified" if row else "altitude-missing" if reason.startswith("summit-") else "no-path"
                 if row is None:unknown+=1
                 else:place_rows[k].append(row)
                 continue
@@ -227,6 +232,9 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 anchor=owner[a];cost=math.ceil(cost+inner[a])
                 attach[anchor]=min(cost,attach.get(anchor,cost))
             place_rows[k].append([p["id"],round(pos[0]*1e6),round(pos[1]*1e6),sorted(attach.items())])
+        (output/"summit-status.json").write_text(json.dumps(summit_status,sort_keys=True))
+        if terrain_demand_only:
+            return {"status":"terrain-demand-only-not-publishable","summits":len(summit_status)}
         del fine,catalogue,local_adj,network
         if discovery_witness:del compact_adj
         masks=collections.defaultdict(set)
