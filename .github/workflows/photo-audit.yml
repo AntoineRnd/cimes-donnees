@@ -1,5 +1,12 @@
-name: Audit photos libres CIMES
+name: Audit photos libres CIMES (essai)
 on:
+  push:
+    branches: [essai-optimisation-photos]
+    paths:
+      - '.github/workflows/photo-audit.yml'
+      - 'scripts/photo_audit.py'
+      - 'scripts/photo_quality.py'
+      - 'scripts/test_photo_quality.py'
   workflow_dispatch:
     inputs:
       scope:
@@ -9,34 +16,64 @@ on:
       region:
         type: string
         default: rhone-alpes
+      name_filter:
+        type: string
+        default: ''
       offset:
         type: string
         default: '0'
       limit:
         type: string
-        default: '500'
+        default: '50'
+      quality_limit:
+        type: string
+        default: '80'
 permissions:
   contents: read
+concurrency:
+  group: photo-audit-isolated-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   audit:
+    if: github.ref == 'refs/heads/essai-optimisation-photos'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install image analysis dependency
+        run: python -m pip install Pillow
+      - name: Tests techniques
+        run: |
+          python -m py_compile scripts/photo_audit.py scripts/photo_quality.py
+          python -m unittest discover -s scripts -p test_photo_quality.py -v
       - name: Audit sans modification des données
         env:
-          SCOPE: ${{ inputs.scope }}
-          REGION: ${{ inputs.region }}
-          OFFSET: ${{ inputs.offset }}
-          LIMIT: ${{ inputs.limit }}
+          SCOPE: ${{ inputs.scope || 'grenoble' }}
+          REGION: ${{ inputs.region || 'rhone-alpes' }}
+          OFFSET: ${{ inputs.offset || '0' }}
+          LIMIT: ${{ inputs.limit || '12' }}
+          QUALITY_LIMIT: ${{ inputs.quality_limit || '20' }}
+          NAME_FILTER: ${{ inputs.name_filter || '' }}
         run: |
-          args=(--region "$REGION" --limit "$LIMIT" --offset "$OFFSET")
+          args=(--region "$REGION" --limit "$LIMIT" --offset "$OFFSET" --name "$NAME_FILTER")
           case "$SCOPE" in grenoble) args+=(--grenoble);; france) args+=(--national);; esac
-          python3 -m py_compile scripts/photo_audit.py
-          python3 scripts/photo_audit.py "${args[@]}"
+          if [ "${{ github.event_name }}" = push ]; then
+            python scripts/photo_audit.py --grenoble --region rhone-alpes --name 'tour perret' --limit 5 --output perret-audit.json
+            python scripts/photo_quality.py --input perret-audit.json --output perret-ranked.json --limit 15
+            mv photo-review.html perret-review.html
+          fi
+          python scripts/photo_audit.py "${args[@]}"
+          python scripts/photo_quality.py --limit "$QUALITY_LIMIT"
       - uses: actions/upload-artifact@v4
         with:
-          name: photo-audit
+          name: photo-audit-ranked
           path: |
             photo-audit.json
+            photo-ranked.json
             photo-review.html
+            perret-audit.json
+            perret-ranked.json
+            perret-review.html
