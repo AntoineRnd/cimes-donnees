@@ -9,9 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       download_source:
-        description: "Run the real diagnostic (cache or long pinned source transfer)"
+        description: "Run the real diagnostic from verified cache or private R2 URL"
         type: boolean
         default: false
+      source_transport:
+        description: "Use private R2 (recommended) or explicitly retry Geofabrik"
+        type: choice
+        options: [r2, geofabrik]
+        default: r2
 permissions:
   contents: read
 concurrency:
@@ -57,20 +62,35 @@ jobs:
           path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
           key: cw5-osm-${{ env.SOURCE_SHA }}
       - name: Fetch exact source with bounded resumable transfer
+        env:
+          CW5_R2_SOURCE_URL: ${{ secrets.CW5_R2_SOURCE_URL }}
+          SOURCE_TRANSPORT: ${{ inputs.source_transport || 'r2' }}
         run: |
           mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
           cd /tmp/cw5-source
-          url="https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
           expected_size=5126827560
           if [[ ! -f "$OSM_SNAPSHOT" ]]; then
+            if [[ "$SOURCE_TRANSPORT" == "r2" ]]; then
+              if [[ -z "$CW5_R2_SOURCE_URL" || ! "$CW5_R2_SOURCE_URL" =~ ^https://[a-zA-Z0-9]+\.r2\.cloudflarestorage\.com/ ]]; then
+                echo "::error::Private R2 presigned GET URL missing or invalid; configure CW5_R2_SOURCE_URL. No Geofabrik fallback."
+                exit 1
+              fi
+              url="$CW5_R2_SOURCE_URL"
+            elif [[ "$SOURCE_TRANSPORT" == "geofabrik" ]]; then
+              url="https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+            else
+              exit 1
+            fi
+            echo "Source transport: $SOURCE_TRANSPORT (URL redacted)"
             # 6 x 40 minutes max; resume byte ranges, never restart an existing payload.
             for attempt in 1 2 3 4 5 6; do
               before=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
               echo "Transfer attempt $attempt/6 from byte $before"
-              if curl -fL --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize "$expected_size" --continue-at - -o "$OSM_SNAPSHOT.part" "$url"; then
+              if curl --silent --fail --location --proto '=https' --proto-redir '=https' --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize "$expected_size" --continue-at - -o "$OSM_SNAPSHOT.part" "$url"; then
                 break
               else
                 rc=$?
+                echo "Transfer returned curl status $rc (URL redacted)"
               fi
               after=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
               if [[ "$after" == "$expected_size" ]]; then break; fi
