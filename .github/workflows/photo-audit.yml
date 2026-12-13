@@ -54,8 +54,8 @@ jobs:
           SCOPE: ${{ inputs.scope || 'grenoble' }}
           REGION: ${{ inputs.region || 'rhone-alpes' }}
           OFFSET: ${{ inputs.offset || '0' }}
-          LIMIT: ${{ inputs.limit || '12' }}
-          QUALITY_LIMIT: ${{ inputs.quality_limit || '20' }}
+          LIMIT: ${{ inputs.limit || '60' }}
+          QUALITY_LIMIT: ${{ inputs.quality_limit || '80' }}
           NAME_FILTER: ${{ inputs.name_filter || '' }}
         run: |
           args=(--region "$REGION" --limit "$LIMIT" --offset "$OFFSET" --name "$NAME_FILTER")
