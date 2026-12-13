@@ -139,7 +139,7 @@ def selftest():
     ed[1,3,1]=12
     assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
-def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False,discovery_witness=False):
+def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False,discovery_witness=False,max_approaches=1,reference_ids=None,terrain_cache=None):
     if discovery_witness and not consolidated:raise ValueError("Witness requires consolidated graph")
     if keys_override is None:
         _,center=BENCHMARKS[city]
@@ -158,7 +158,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         subprocess.run(["osmium","extract","-b",f"{box[1]-.02},{box[0]-.02},{box[3]+.02},{box[2]+.02}","-s","complete_ways",str(source),"-o",str(cut),"--overwrite"],check=True)
         if consolidated:
             nodes,edges=consolidated_raw(cut,box)
-            cut.unlink()
+            if terrain_cache is None:cut.unlink()
         else:
             graph.build(cut,work/"raw",box,"cw5-"+city);cut.unlink()
             index=json.loads((work/"raw/index.json").read_text())
@@ -177,11 +177,19 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         # All near-border raw endpoints are forced, even when the neighbour is partial.
         stage_catalogue(work,[s,w,n,e])
         catalogue=json.loads((work/"data/rhone-alpes/lieux/all-regions.json").read_text())["elements"]
+        if reference_ids is not None:catalogue=[p for p in catalogue if p["id"] in reference_ids]
         fine=collections.defaultdict(list)
         for a,b,d in edges:
             for k in cw4.tiles(nodes[a],nodes[b],200):fine[k].append((a,b,d,edges[a,b,d]))
         place_rows=collections.defaultdict(list);unknown=0
         place_reasons=collections.Counter();local_adj=adjacencies(edges)
+        grade=set()
+        if terrain_cache is not None:
+            from atlas_walk_cw5_discovery_audit import graph_edges,local_source_evidence
+            peaks={p["id"]:p for p in catalogue if (p.get("t") or p.get("c"))=="sommet"}
+            if peaks:
+                _,_,grade=local_source_evidence(cut,peaks,graph_edges(peaks,nodes,edges))
+            cut.unlink()
         for p in catalogue:
             pos=(p["lat"],p["lon"]);k=key(pos)
             if k not in keys:continue
@@ -193,7 +201,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 if graph.length((y,x),(u,z))>10000:
                     unknown+=1;place_reasons["geometry-too-large"]+=1;continue
                 for f in cw4.tiles((y,x),(u,z),200):local.update(fine.get(f,()))
-                row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key)
+                row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key,max_approaches,terrain_cache,grade)
                 place_reasons[reason]+=1
                 if row is None:unknown+=1
                 else:place_rows[k].append(row)
@@ -248,7 +256,8 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 "unattached_places":unknown,"place_attachment_reasons":dict(place_reasons),"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
                 "source_scope":source_scope,"source_sha256":source_sha256,
                 "graph_policy":"lot25-selected-experimental" if consolidated else "legacy",
-                "attachment_policy":"discovery-witness-v1-experimental" if discovery_witness else "legacy-point-snap; discovery-zone consolidation pending",
+                "attachment_policy":("discovery-witness-v2-experimental" if max_approaches>1 else "discovery-witness-v1-experimental") if discovery_witness else "legacy-point-snap; discovery-zone consolidation pending",
+                "reference_only":reference_ids is not None,
                 "status":"qualification-only; not live client compatible"}
         (output/"report.json").write_text(json.dumps(report,indent=2))
         (output/"manifest.json").write_text(json.dumps({"schema":5,"report":report,"packs":manifests},separators=(",",":")))
