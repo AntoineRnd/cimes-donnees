@@ -1,0 +1,36 @@
+name: Aplus exact seven-city inventory report
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['.github/workflows/rarete-seven-city-report.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aplus-5m-mobile-geometry-not-live
+          run-id: 49096478288
+          github-token: ${{ github.token }}
+          path: /tmp/rarete
+      - run: |
+          python - <<'PY'
+          import json,pathlib,unicodedata
+          p=pathlib.Path('/tmp/rarete/delivery-candidate')
+          m=json.loads((p/'manifest.json').read_text())
+          assert m['rarity_sha256']=='6f7f427f1923f7cfacfb1033d66156622956fe9d5682810e01074db09adea039'
+          rows={}
+          for prefix in m['territory_shards']:
+              rows.update(json.loads((p/'territories'/f'{prefix}.json').read_text())['territories'])
+          groups={'Lyon':[str(69380+i) for i in range(1,10)],'Paris':[str(75100+i) for i in range(1,21)],'Grenoble':['38185'],'Nantes':['44109'],'Tourcoing':['59599'],'Bésayes':['26049'],'Biviers':['38045']}
+          for name,codes in groups.items():
+              counts=[0,0,0]
+              for code in codes:
+                  row=rows[code]
+                  assert len(row['counts'])==3 and row['counts']==list(map(len,row['ids']))
+                  for i,n in enumerate(row['counts']):counts[i]+=n
+              print('APLUS_CITY',json.dumps({'city':name,'codes':codes,'counts':counts,'total':sum(counts)},ensure_ascii=False),flush=True)
+          PY
