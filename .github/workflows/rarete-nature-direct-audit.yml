@@ -1,0 +1,39 @@
+name: CIMES natural heritage direct evidence sensitivity
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - scripts/rarete_nature_direct_audit.py
+      - .github/workflows/rarete-nature-direct-audit.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-nature-direct-audit
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplusplus-comparaison-not-live
+          run-id: 49163087217
+          github-token: ${{ github.token }}
+          path: /tmp/candidate
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
+      - run: python3 scripts/rarete_nature_direct_audit.py --candidate /tmp/candidate --out /tmp/nature
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-nature-direct-evidence-not-live
+          path: /tmp/nature
+          if-no-files-found: warn
+          retention-days: 90
