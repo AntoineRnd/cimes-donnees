@@ -76,7 +76,7 @@ def run(report, limit, card_ratio):
     attempted=0
     for row in report.get("results",[]):
         for c in row.get("candidates",[]):
-            if c.get("quality")=="reject" or (c.get("quality") not in ("priority_review","review") and c.get("visual_feedback") not in ("preferred","accepted")) or not c.get("thumb"):
+            if c.get("identity_hold") or c.get("quality")=="reject" or (c.get("quality") not in ("priority_review","review") and c.get("visual_feedback") not in ("preferred","accepted")) or not c.get("thumb"):
                 continue
             key=c["thumb"]
             if key not in seen:
@@ -97,7 +97,7 @@ def run(report, limit, card_ratio):
             c["review_required"]=True
         # Evidence of identity always comes before visual ranking.
         priority={"priority_review":0,"review":1,"weak":2,"reject":3}
-        row["candidates"].sort(key=lambda c:(3 if c.get("quality")=="reject" else {"preferred":0,"accepted":1}.get(c.get("visual_feedback"),2), priority.get(c.get("quality"),4),
+        row["candidates"].sort(key=lambda c:(4 if c.get("quality")=="reject" else 3 if c.get("identity_hold") else {"preferred":0,"accepted":1}.get(c.get("visual_feedback"),2), priority.get(c.get("quality"),4),
             -c.get("technical_metrics",{}).get("technical_score_45",-1)))
     report["technical_audit"]={"unique_thumbnails_attempted":attempted,
         "candidate_instances_scored":scored,"errors":dict(errors),
