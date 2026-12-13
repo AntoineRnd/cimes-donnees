@@ -37,6 +37,15 @@ class QualityTests(unittest.TestCase):
             r=run({"results":[{"candidates":[weak,good]}]},0,4/3)
             mocked.assert_not_called()
         self.assertEqual(r["technical_audit"]["candidate_instances_scored"],0)
+    def test_identity_hold_overrides_visual_preference(self):
+        wrong={"quality":"weak","identity_hold":True,"visual_feedback":"preferred","thumb":"wrong","width":1600,"height":1200}
+        good={"quality":"review","thumb":"good","width":1600,"height":1200}
+        report={"results":[{"candidates":[wrong,good]}]}
+        with patch("photo_quality.download",return_value=sample()) as mocked:
+            run(report,2,4/3)
+            mocked.assert_called_once_with("good")
+        self.assertIs(report["results"][0]["candidates"][0],good)
+        self.assertNotIn("technical_metrics",wrong)
     def test_external_host_rejected(self):
         with self.assertRaises(ValueError):
             download("https://example.org/photo.jpg")
