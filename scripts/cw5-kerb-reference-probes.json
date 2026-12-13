@@ -1,0 +1,457 @@
+{
+  "schema": 1,
+  "sourceSnapshotSha256": "bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a",
+  "referenceReportSha256": "f77eb944e66c3d1f1763fbe4f6ff3d8656bc9121d832bfe094dc412fcd415ec4",
+  "cities": [
+    {
+      "id": "quimper",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "rows": [
+        {
+          "id": "w94289308",
+          "name": "Théâtre Max Jacob",
+          "target": [
+            47.994571,
+            -4.097584
+          ],
+          "orsMeters": 693.5,
+          "packedMeters": 998,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a77466694",
+          "name": "Jardin du Théâtre",
+          "target": [
+            47.994351,
+            -4.097415
+          ],
+          "orsMeters": 621,
+          "packedMeters": 963,
+          "packedFlag": "detour-review"
+        },
+        {
+          "id": "a188611610",
+          "name": "Cathédrale Saint-Corentin",
+          "target": [
+            47.995623,
+            -4.102194
+          ],
+          "orsMeters": 70.6,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "n1162498487",
+          "name": "Musée des Beaux-Arts",
+          "target": [
+            47.996239,
+            -4.102327
+          ],
+          "orsMeters": 22.2,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "w94312010",
+          "name": "Musée Départemental Breton",
+          "target": [
+            47.995202,
+            -4.102039
+          ],
+          "orsMeters": 252.3,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "a63464510",
+          "name": "Parc du Moulin Vert",
+          "target": [
+            48.006963,
+            -4.115943
+          ],
+          "orsMeters": 1996.3,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        }
+      ]
+    },
+    {
+      "id": "voves",
+      "center": [
+        48.2724990845,
+        1.62753999233
+      ],
+      "rows": [
+        {
+          "id": "w358696246",
+          "name": "Église Saint-Lubin",
+          "target": [
+            48.271786,
+            1.627448
+          ],
+          "orsMeters": 80.5,
+          "packedMeters": 105,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "w383601124",
+          "name": "Musée du Souvenir",
+          "target": [
+            48.264281,
+            1.627489
+          ],
+          "orsMeters": 1813.2,
+          "packedMeters": 2074,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "n8356892039",
+          "name": "Pierre au Grès",
+          "target": [
+            48.258157,
+            1.587771
+          ],
+          "orsMeters": 3559.2,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "w598905900",
+          "name": "Église Saint-Pierre et Saint-Paul",
+          "target": [
+            48.257794,
+            1.567206
+          ],
+          "orsMeters": 5575.1,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "w413686963",
+          "name": "Église Saint-Jean",
+          "target": [
+            48.240874,
+            1.598849
+          ],
+          "orsMeters": 5713.5,
+          "packedMeters": 5450,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "n8356892038",
+          "name": "Pierre de Roinville",
+          "target": [
+            48.250692,
+            1.599424
+          ],
+          "orsMeters": null,
+          "packedMeters": null,
+          "packedFlag": "reference-unavailable"
+        }
+      ]
+    },
+    {
+      "id": "paris",
+      "center": [
+        48.857019,
+        2.352848
+      ],
+      "rows": [
+        {
+          "id": "n11111197772",
+          "name": "Notre-Dame de Paris",
+          "target": [
+            48.853268,
+            2.347886
+          ],
+          "orsMeters": 789.5,
+          "packedMeters": 758,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a15030853",
+          "name": "Musée du Louvre",
+          "target": [
+            48.86107,
+            2.335149
+          ],
+          "orsMeters": 1837,
+          "packedMeters": 2021,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a256412418",
+          "name": "Jardin du Luxembourg",
+          "target": [
+            48.847143,
+            2.336599
+          ],
+          "orsMeters": 2035.6,
+          "packedMeters": 2934,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a10026728",
+          "name": "Tour Eiffel",
+          "target": [
+            48.858269,
+            2.294514
+          ],
+          "orsMeters": 4811,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "n14080384533",
+          "name": "Place des Vosges",
+          "target": [
+            48.855631,
+            2.365535
+          ],
+          "orsMeters": 1163.4,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "a107640904",
+          "name": "Jardin des Tuileries",
+          "target": [
+            48.86404,
+            2.32635
+          ],
+          "orsMeters": 2258.3,
+          "packedMeters": 2594,
+          "packedFlag": "within-ratio-threshold"
+        }
+      ]
+    },
+    {
+      "id": "lyon",
+      "center": [
+        45.7676905,
+        4.8353706
+      ],
+      "rows": [
+        {
+          "id": "w29179429",
+          "name": "Basilique Notre-Dame de Fourvière",
+          "target": [
+            45.762393,
+            4.822781
+          ],
+          "orsMeters": 1472.8,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "a8154414",
+          "name": "Parc de la Tête d'Or",
+          "target": [
+            45.778813,
+            4.853185
+          ],
+          "orsMeters": 2278.9,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "a8322810",
+          "name": "Place Bellecour",
+          "target": [
+            45.757672,
+            4.831809
+          ],
+          "orsMeters": 1434.7,
+          "packedMeters": null,
+          "packedFlag": "missing-packed-attachment"
+        },
+        {
+          "id": "a987081330",
+          "name": "Musée des Beaux-Arts de Lyon",
+          "target": [
+            45.766681,
+            4.833669
+          ],
+          "orsMeters": 325.9,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "a272400296",
+          "name": "Cathédrale Saint-Jean",
+          "target": [
+            45.760742,
+            4.827555
+          ],
+          "orsMeters": 1337.3,
+          "packedMeters": 1610,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "w55071957",
+          "name": "Fontaine Bartholdi",
+          "target": [
+            45.767688,
+            4.833543
+          ],
+          "orsMeters": 202.7,
+          "packedMeters": 174,
+          "packedFlag": "within-ratio-threshold"
+        }
+      ]
+    },
+    {
+      "id": "grenoble",
+      "center": [
+        45.18663,
+        5.73631
+      ],
+      "rows": [
+        {
+          "id": "n2876574205",
+          "name": "Fort de la Bastille",
+          "target": [
+            45.198953,
+            5.725274
+          ],
+          "orsMeters": 2424.7,
+          "packedMeters": 2850,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a8029620",
+          "name": "Parc Paul Mistral",
+          "target": [
+            45.186045,
+            5.737955
+          ],
+          "orsMeters": 303.4,
+          "packedMeters": 278,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a10214746",
+          "name": "Musée de Grenoble",
+          "target": [
+            45.195063,
+            5.732293
+          ],
+          "orsMeters": 1355.2,
+          "packedMeters": 1368,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a55998952",
+          "name": "Jardin des Plantes Joséphine Baker",
+          "target": [
+            45.187824,
+            5.735577
+          ],
+          "orsMeters": 159.7,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "w33695011",
+          "name": "Cathédrale Notre-Dame",
+          "target": [
+            45.192474,
+            5.731914
+          ],
+          "orsMeters": 1030.4,
+          "packedMeters": 1046,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "n9743750098",
+          "name": "Petit Plaisir",
+          "target": [
+            45.185686,
+            5.735987
+          ],
+          "orsMeters": 187.1,
+          "packedMeters": 207,
+          "packedFlag": "within-ratio-threshold"
+        }
+      ]
+    },
+    {
+      "id": "besayes",
+      "center": [
+        44.9652,
+        5.07783
+      ],
+      "rows": [
+        {
+          "id": "w78209806",
+          "name": "Église Saint-Didier",
+          "target": [
+            44.944053,
+            5.065592
+          ],
+          "orsMeters": 2989.3,
+          "packedMeters": 3061,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "a2293622060",
+          "name": "Parc Orfeuille",
+          "target": [
+            44.94043,
+            5.087238
+          ],
+          "orsMeters": 4474.2,
+          "packedMeters": 3747,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "n13042163871",
+          "name": "Mont Peroux",
+          "target": [
+            44.997105,
+            5.080846
+          ],
+          "orsMeters": 4508.8,
+          "packedMeters": null,
+          "packedFlag": "cw5-unreachable-or-over-24km"
+        },
+        {
+          "id": "w124338993",
+          "name": "Mairie d'Alixan",
+          "target": [
+            44.975073,
+            5.026097
+          ],
+          "orsMeters": 5245.9,
+          "packedMeters": 5043,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "n13048217154",
+          "name": "Musée de Céloline : Minéraux et Fossiles",
+          "target": [
+            45.005098,
+            5.086545
+          ],
+          "orsMeters": 5403.8,
+          "packedMeters": 5232,
+          "packedFlag": "within-ratio-threshold"
+        },
+        {
+          "id": "w946751265",
+          "name": "Lavoir",
+          "target": [
+            44.948551,
+            5.013644
+          ],
+          "orsMeters": 7586,
+          "packedMeters": 7612,
+          "packedFlag": "within-ratio-threshold"
+        }
+      ]
+    }
+  ]
+}
