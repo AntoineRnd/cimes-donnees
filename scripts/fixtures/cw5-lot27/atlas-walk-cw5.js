@@ -269,7 +269,7 @@ async function createReader(read,expectedRoot,live,localQualification=false){
  const bytes=await read("index.json");
  if(!(bytes instanceof Uint8Array)||bytes.length>1000000||await digest(bytes)!==expectedRoot)throw Error("CW5 index integrity");
  const index=parse(bytes);
- if(index.schema!==5||index.status!==(localQualification?"local-qualification-not-live":live?"certified-live":"staged-not-live")||(live&&index.certificate_12km!==true)||index.missing_inventory_count!==0||!SHA.test(index.source_sha256)||!SHA.test(index.boundary_sha256)||!Array.isArray(index.empty)||!index.packs||Array.isArray(index.packs)||(localQualification?(!int(Object.keys(index.packs).length,1,100)||index.attachment_policy!=="discovery-witness-v1-experimental"||index.empty.length!==0):Object.keys(index.packs).length!==1594))throw Error("Invalid staged CW5 index");
+ if(index.schema!==5||index.status!==(localQualification?"local-qualification-not-live":live?"certified-live":"staged-not-live")||(live&&index.certificate_12km!==true)||index.missing_inventory_count!==0||!SHA.test(index.source_sha256)||!SHA.test(index.boundary_sha256)||!Array.isArray(index.empty)||!index.packs||Array.isArray(index.packs)||(localQualification?(!int(Object.keys(index.packs).length,1,100)||!["discovery-witness-v1-experimental","discovery-witness-v2-experimental"].includes(index.attachment_policy)||index.empty.length!==0):Object.keys(index.packs).length!==1594))throw Error("Invalid staged CW5 index");
  // A missing owner is never inferred empty. Only the explicit list in a
  // hash-pinned, source-qualified index can be skipped (legacy indexes use []).
  const empty=new Set(index.empty),hasPack=id=>Object.hasOwn(index.packs,id);
@@ -361,23 +361,38 @@ async function createReader(read,expectedRoot,live,localQualification=false){
   const suggestions=()=>!explicit&&(decision.choices.length||wantDepartures)?{departureCandidates:decision.choices.length?rankManualDepartures(decision.choices):departureCandidates(source,center,adj)}:{};
   if(!start?.length)return {reason:"verification",radius:limit,entries:null,plans:[],linksCount,bytesRead,...failureDetails(decision.reason||"no-usable-anchor"),...suggestions()};
   // Experimental witness records are never interpreted by a live or old staged reader.
-  const witnessAnchor=p=>{
-   const a=attachments.get(p.id),at=[p.lat,p.lon??p.lng];
-   const validList=v=>Array.isArray(v)&&v.length>0&&v.length<=64&&v.every(r=>Array.isArray(r)&&r.length===2&&int(r[0],1,MAX_ID)&&int(r[1],0,100000)&&adj.has(r[0]));
-   if(!Array.isArray(a)||a.length!==6||a[1]!==Math.round(at[0]*1e6)||a[2]!==Math.round(at[1]*1e6)||!validList(a[3])||!validList(a[4])||a[5]?.rule!=="discovery-witness-v1"||!Number.isFinite(a[5].sampledMeters)||a[5].sampledMeters<20||a[5].sampledMeters>25)return null;
-   return {start:a[4],end:a[3]};
-  };
-  const effectiveAttachments=localQualification?new Map(places.flatMap(p=>{const a=witnessAnchor(p);return a?[[p.id,[...attachments.get(p.id).slice(0,3),a.end]]]:[];})):attachments;
-  const verified=verifiedForOrigins(graph,adj,snap.origins??[snap],places,effectiveAttachments,limit);
+  const chosenWitnesses=new Map();
+  const witnessAnchor=p=>chosenWitnesses.get(p.id)??null;
   const witnessAudit=[];
+  let verified;
   if(localQualification){
+   verified=new Map();
+   const max=options?.maxWitnesses??3;
+   if(![1,3].includes(max))throw Error("Invalid witness comparison limit");
+   const validList=v=>Array.isArray(v)&&v.length>0&&v.length<=64&&v.every(r=>Array.isArray(r)&&r.length===2&&int(r[0],1,MAX_ID)&&int(r[1],0,100000)&&adj.has(r[0]));
+   // Compute each camp's outbound distance map once. Return costs keep the
+   // same witness paired with its own departure, never mix alternatives.
+   const originMaps=(snap.origins??[snap]).map(o=>graph.distances(adj,o.start,limit,5));
    for(const p of places){
-    const a=witnessAnchor(p),arrival=verified.get(p.id);
-    const back=a&&snap.end?.length?pessimisticCosts(graph,adj,a,[snap],limit)[0]:Infinity;
-    if(!Number.isFinite(back)||back>limit)verified.delete(p.id);
-    witnessAudit.push({id:p.id,arrivalMeters:arrival??null,returnMeters:Number.isFinite(back)&&back<=limit?Math.ceil(back):null,qualified:verified.has(p.id)});
+    const a=attachments.get(p.id),at=[p.lat,p.lon??p.lng];
+    let best=null,alternatives=0;
+    const validRow=Array.isArray(a)&&a[1]===Math.round(at[0]*1e6)&&a[2]===Math.round(at[1]*1e6)&&((index.attachment_policy==="discovery-witness-v1-experimental"&&a.length===6)||(index.attachment_policy==="discovery-witness-v2-experimental"&&a.length===7&&Array.isArray(a[6])&&a[6].length<=2));
+    if(validRow){
+     const rows=[[a[3],a[4],a[5]],...(a[6]??[])].slice(0,max);
+     for(const [i,w] of rows.entries()){
+      if(!Array.isArray(w)||w.length!==3||!validList(w[0])||!validList(w[1])||w[2]?.rule!=="discovery-witness-v1"||!Number.isFinite(w[2].sampledMeters)||w[2].sampledMeters<20||w[2].sampledMeters>25)continue;
+      alternatives++;
+      const anchor={start:w[1],end:w[0]};
+      const arrival=Math.max(...originMaps.map(d=>anchor.end.reduce((m,[v,c])=>Math.min(m,(d.get(v)??Infinity)+c),Infinity)));
+      const back=snap.end?.length?pessimisticCosts(graph,adj,anchor,[snap],limit)[0]:Infinity;
+      if(!Number.isFinite(arrival)||!Number.isFinite(back)||arrival>limit||back>limit)continue;
+      if(!best||arrival<best.arrival||arrival===best.arrival&&back<best.back)best={anchor,arrival,back,i};
+     }
+    }
+    if(best){verified.set(p.id,Math.ceil(best.arrival));chosenWitnesses.set(p.id,best.anchor);}
+    witnessAudit.push({id:p.id,arrivalMeters:best?Math.ceil(best.arrival):null,returnMeters:best?Math.ceil(best.back):null,qualified:!!best,selectedWitness:best?.i??null,alternatives});
    }
-  }
+  }else verified=verifiedForOrigins(graph,adj,snap.origins??[snap],places,attachments,limit);
   if(snap.origins&&!verified.size)return {reason:"verification",radius:limit,entries:null,plans:[],linksCount,bytesRead,...failureDetails("no-common-reachable-place"),...suggestions()};
   let diagnostics=null;
   if(options?.diagnostics){
