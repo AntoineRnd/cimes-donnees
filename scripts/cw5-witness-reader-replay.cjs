@@ -2,10 +2,10 @@
    No fake national inventory, no network calls, no deployment. */
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm"),assert=require("node:assert/strict");
 const {createHash,webcrypto}=require("node:crypto");
-const [folder,catalogue,fixture]=process.argv.slice(2);
+const [folder,catalogue,fixture,cityId='voves']=process.argv.slice(2);
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const files={
- "atlas-walk-cw5.js":"27b08b5e8f69fe16e98092bfb812ac0f3d5d62b4",
+ "atlas-walk-cw5.js":"93e67a777f831548982283122e4583cfd67bf51d",
  "atlas-walk-corridors.js":"479806ee70b4f8c704efe192fa6983fda5bba80d",
  "atlas-walk-pilot.js":"57c07cb74e51684d0320674a374801bf355f966c",
  "atlas-albums.js":"87e735af6fcd3a84c2143e7175c93a0ee77668cd"
@@ -17,8 +17,8 @@ for(const name of ["atlas-albums.js","atlas-walk-corridors.js","atlas-walk-pilot
  vm.runInContext(b.toString("utf8"),ctx,{filename:name});
 }
 const C=ctx.CimesAtlasCW5,manifestBytes=fs.readFileSync(path.join(folder,"manifest.json")),manifest=JSON.parse(manifestBytes);
-assert.equal(manifest.report.attachment_policy,"discovery-witness-v1-experimental");
-const spec=JSON.parse(fs.readFileSync(fixture)),city=spec.cities.find(c=>c.id==="voves"),wanted=new Set(city.rows.map(r=>r.id));
+assert.ok(["discovery-witness-v1-experimental","discovery-witness-v2-experimental"].includes(manifest.report.attachment_policy));
+const spec=JSON.parse(fs.readFileSync(fixture)),city=spec.cities.find(c=>c.id===cityId),wanted=new Set(city.rows.map(r=>r.id));
 const cat=new Map();
 for(const region of fs.readdirSync(path.join(catalogue,"data"))){
  const dir=path.join(catalogue,"data",region,"lieux");if(!fs.existsSync(dir))continue;
@@ -48,15 +48,24 @@ async function read(name,offset,length){
  await assert.rejects(C.create(read,sha(index)));
  await assert.rejects(C.createLive(read,sha(index)));
  const client=await C.createLocalQualification(read,sha(index));
- const result=await client.window(city.center,12000,[...cat.values()],{diagnostics:true,automaticDeparture:true});
- assert.equal(result.reason,null,"No qualifying camp origin");
- assert.equal(result.witnessAudit?.length,city.rows.length,"Missing real reader replay");
- const rows=city.rows.map(r=>{
-  const got=result.witnessAudit.find(a=>a.id===r.id),ref=r.orsMeters;
-  const flag=ref==null?"reference-unavailable":!got.qualified?"no-packed-witness-return":got.arrivalMeters<=1.5*ref||got.arrivalMeters-ref<=150?"coherent":"detour";
-  return {id:r.id,name:r.name,ref,...got,flag};
+ const results={};
+ for(const maxWitnesses of [1,3]){
+  const result=await client.window(city.center,12000,[...cat.values()],{diagnostics:true,automaticDeparture:true,maxWitnesses});
+  // Refusals count as failures, not missing rows or a selected denominator.
+  const audit=result.witnessAudit??[];
+  if(result.reason===null)assert.equal(audit.length,city.rows.length,"Missing real reader replay");
+  results[maxWitnesses]={reason:result.reason,plans:result.plans?.length??0,rows:city.rows.map(r=>{
+   const got=audit.find(a=>a.id===r.id)??{id:r.id,arrivalMeters:null,returnMeters:null,qualified:false,alternatives:0},ref=r.orsMeters;
+   const flag=ref==null?"reference-unavailable":!got.qualified?"no-packed-witness-return":got.arrivalMeters<=1.5*ref||got.arrivalMeters-ref<=150?"coherent":"detour";
+   return {id:r.id,name:r.name,ref,...got,flag};
+  })};
+ }
+ const rows=results[1].rows.map((one,i)=>{
+  const three=results[3].rows[i];assert.equal(one.id,three.id);
+  if(one.qualified)assert.ok(three.qualified&&three.arrivalMeters<=one.arrivalMeters,"Multiple approaches regressed feasible arrival");
+  return {id:one.id,name:one.name,ref:one.ref,one,three,savedMeters:one.qualified&&three.qualified?one.arrivalMeters-three.arrivalMeters:null};
  });
- const summary={city:city.id,readerCommit:"4c1ddd86c2d84f2e462adf3f8b1a761435ab1991",localRoot:sha(index),calls,bytes,rows,coherent:rows.filter(r=>r.flag==="coherent").length,comparable:rows.filter(r=>r.ref!=null).length,notCertified:true};
- console.log("CW5_WITNESS_READER",JSON.stringify(summary));
+ const summary={city:city.id,readerCommit:"3c5107e3b6f8a9e49f999335875d950012b64c13",localRoot:sha(index),calls,bytes,rows,reasons:[results[1].reason,results[3].reason],plans:[results[1].plans,results[3].plans],coherentOne:rows.filter(r=>r.one.flag==="coherent").length,coherentThree:rows.filter(r=>r.three.flag==="coherent").length,comparable:rows.filter(r=>r.ref!=null).length,notCertified:true};
+ console.log("CW5_WITNESS_COMPARISON",JSON.stringify(summary));
  fs.writeFileSync(path.join(folder,"reader-replay.json"),JSON.stringify(summary,null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});
