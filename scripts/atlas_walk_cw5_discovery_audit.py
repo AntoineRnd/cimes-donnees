@@ -78,22 +78,42 @@ def local_source_evidence(source,places,local):
     return list(gates.values()),altitudes,grade
 
 def terrain(points):
-    # Only public benchmark coordinates; no users, no API key. Fail closed.
+    # Public summit benchmark only. No user coordinates. Independently validate
+    # every batch; one failing batch must not erase already verified elevations.
+    import time
     if len(points)>2500:return [None]*len(points),"terrain-budget-exceeded"
-    values=[]
-    try:
-        for i in range(0,len(points),50):
-            batch=points[i:i+50]
-            params={"lon":"|".join(str(round(p[1],7)) for p in batch),"lat":"|".join(str(round(p[0],7)) for p in batch),"resource":"ign_rge_alti_wld","delimiter":"|","zonly":"false"}
-            url="https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?"+urllib.parse.urlencode(params)
-            with urllib.request.urlopen(url,timeout=20) as r:data=json.load(r)["elevations"]
-            if len(data)!=len(batch):raise ValueError("terrain count")
-            for p,d in zip(batch,data):
-                if abs(d["lat"]-p[0])>1e-5 or abs(d["lon"]-p[1])>1e-5:raise ValueError("terrain coordinate")
-                z=d["z"];values.append(z if isinstance(z,(int,float)) and math.isfinite(z) and z>-9999 else None)
-        return values,"IGN RGE ALTI (live sample; not an altitude guarantee)"
-    except Exception as e:
-        return [None]*len(points),"terrain-unavailable-"+type(e).__name__
+    values=[None]*len(points);errors=collections.Counter()
+    def request(batch):
+        params={"lon":"|".join(str(round(p[1],7)) for p in batch),"lat":"|".join(str(round(p[0],7)) for p in batch),"resource":"ign_rge_alti_wld","delimiter":"|","zonly":"false"}
+        url="https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?"+urllib.parse.urlencode(params)
+        req=urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"CIMES-CW5-benchmark/1.0"})
+        with urllib.request.urlopen(req,timeout=25) as response:data=json.load(response)["elevations"]
+        if len(data)!=len(batch):raise ValueError("terrain count")
+        result=[]
+        for p,d in zip(batch,data):
+            if abs(d["lat"]-p[0])>1e-5 or abs(d["lon"]-p[1])>1e-5:raise ValueError("terrain coordinate")
+            z=d["z"];result.append(z if isinstance(z,(int,float)) and math.isfinite(z) and z>-9999 else None)
+        return result
+    # Query the reference summit separately, so a failed path batch cannot
+    # erase its altitude. Reuse coordinates locally and bound retries.
+    positions=collections.defaultdict(list)
+    for i,p in enumerate(points):positions[tuple(round(x,7) for x in p[:2])].append(i)
+    keys=list(positions)
+    batches=([keys[:1]]+[keys[i:i+15] for i in range(1,len(keys),15)]) if keys else []
+    for batch in batches:
+        for attempt in range(3):
+            try:
+                result=request(batch)
+                for p,z in zip(batch,result):
+                    for i in positions[p]:values[i]=z
+                break
+            except Exception as exc:
+                errors[type(exc).__name__]+=1
+                if attempt<2:time.sleep(attempt+1)
+    source="IGN RGE ALTI (targeted benchmark sample)"
+    if errors:source+="; errors="+json.dumps(dict(errors),sort_keys=True)
+    if not values or values[0] is None:source+="; summit unavailable"
+    return values,source
 
 def sample(place,local,nodes,edges,outbound,inbound,grade_unknown=()):
     pts=[];ix={};links=[];costs={};uncertain=set()
