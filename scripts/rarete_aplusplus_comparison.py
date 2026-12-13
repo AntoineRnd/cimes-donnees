@@ -2,7 +2,7 @@
 Historical baseline is the saved corrected mapping, not a reconstruction of its score.
 Geodesic radii are catalogue inventories, not certified walking catchments.
 """
-import argparse,collections,csv,json,math,pathlib,re,urllib.parse,urllib.request
+import argparse,collections,csv,json,math,pathlib,re,urllib.parse,urllib.request,os,runpy,sys,tempfile
 from rarete_territoriale_simulation import L,named,summit,classify,promotion_evidence,distance,WIT,GEN_ALL
 from rarete_atlas_staging import load,digest,eligible,write
 BASE="a791d77f1e0999fad00aa5ffd632ef030ca6880b457f1b5940d42c38fbf1702a"
@@ -50,6 +50,44 @@ def significant_summit(p):
             v=float(x);return v if math.isfinite(v) else -1
         except (ValueError,TypeError):return -1
     return bool(re.fullmatch(r"Q[1-9][0-9]*",str(p.get("wd") or ""))) or number(p.get("ele"))>=2000 or number(p.get("prominence"))>=150
+def qualified_summit(p):
+    # No absolute elevation criterion for the additional floor. Preserve historical score.
+    if not summit(p):return False
+    try: prominence=float(p.get("prominence"))
+    except (ValueError,TypeError): prominence=-1
+    try: articles=int(p.get("sl") or 0)
+    except (ValueError,TypeError): articles=0
+    wikipedia=any(isinstance(p.get(k),str) and bool(p[k].strip()) for k in ("wp","wikipedia"))
+    return bool(re.fullmatch(r"Q[1-9][0-9]*",str(p.get("wd") or ""))) or articles>0 or wikipedia or (math.isfinite(prominence) and prominence>=150)
+def floor_tests():
+    p={"n":"Pic Test","c":"sommet","ele":4200}
+    assert not qualified_summit(p)
+    assert qualified_summit({**p,"wd":"Q123"})
+    assert qualified_summit({**p,"sl":1})
+    assert qualified_summit({**p,"wikipedia":"fr:Pic Test"})
+    assert qualified_summit({**p,"prominence":150})
+    assert not qualified_summit({**p,"prominence":149.9})
+    assert not qualified_summit({**p,"prominence":"nan"})
+    assert not qualified_summit({**p,"n":"Sommet","wd":"Q123"})
+    assert not qualified_summit({**p,"t2":"dune","wd":"Q123"})
+def historical_scores(source,base):
+    # Execute the actual December scorer in a temporary directory, never in the catalogue.
+    script=pathlib.Path(__file__).with_name("rarete_finale.py").resolve()
+    oldcwd=pathlib.Path.cwd(); oldargv=sys.argv[:]
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            os.chdir(td)
+            pathlib.Path("catalogue-national.json").write_text(json.dumps([{**source[k],"reg":"replay"} for k in base],ensure_ascii=False))
+            sys.argv=[str(script),"corrige"]
+            ns=runpy.run_path(str(script))
+            replay=json.loads(pathlib.Path("rarete-par-lieu-corrigee.json").read_text())
+        finally:
+            os.chdir(oldcwd);sys.argv=oldargv
+    mismatches=[k for k in base if replay.get(k)!=base[k]]
+    print("APLUSPLUS_HISTORICAL_REPLAY",json.dumps({"total":len(base),"mismatches":len(mismatches),"replay_digest":digest(replay),"expected":BASE}),flush=True)
+    assert replay==base, f"Original scorer does not reproduce frozen assignments: {len(mismatches)} differences"
+    rows={e["id"]:e for e in ns["P"]}
+    return rows,ns["base"],ns["bonus"],ns["key"]
 def classify_new(p,old,limited=False):
     floor=1 if (significant_summit(p) if limited else summit(p)) else 0
     historical=max(old,floor)
@@ -68,17 +106,23 @@ def summarize(items,maps,source):
     return out
 def main():
     a=argparse.ArgumentParser();a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a.add_argument("--out",type=pathlib.Path,required=True);a.add_argument("--territory-delivery",type=pathlib.Path,required=True);a=a.parse_args()
+    floor_tests()
+    assert not a.out.resolve().is_relative_to(a.source.resolve())
     a.out.mkdir(parents=True,exist_ok=True)
     source,versions,_,conflicts=load(a.source);assert not conflicts
     base=json.loads((a.source/"rarete/rarete-par-lieu-corrigee.json").read_text())
     assert digest(base)==BASE and set(base)=={k for k,p in source.items() if named(p)}
+    metadata=json.loads((a.source/"rarete/rarete-nationale-corrigee.json").read_text())
+    assert metadata["version"]=="2026-12-10" and metadata["repartition"]["exceptionnelle"]["lieux"]==5173
+    scored,type_base,bonus,score_key=historical_scores(source,base)
     ap={k:L[classify(source[k],L.index(v))[5]] for k,v in base.items()};assert digest(ap)==APLUS
     ids=sorted(k for k in base if eligible(source[k]));assert len(ids)==181741
-    maps={n:{} for n in ("Aplus","historical_baseline","Aplusplus_historical","Aplusplus_intermediate","historical_limited_summit","intermediate_limited_summit")}
+    maps={n:{} for n in ("Aplus","historical_baseline","Aplusplus_historical","Aplusplus_intermediate","historical_limited_summit","intermediate_limited_summit","historical_qualified_summit")}
     for k in ids:
         p=source[k];old=L.index(base[k])
         h,i=classify_new(p,old);hl,il=classify_new(p,old,True)
-        for label,value in zip(maps,(L.index(ap[k]),old,h,i,hl,il)):maps[label][k]=value
+        for label,value in zip(maps,(L.index(ap[k]),old,h,i,hl,il,max(old,int(qualified_summit(p))))):maps[label][k]=value
+    assert all(v>=L.index(base[k]) and (v==2)==(base[k]=="exceptionnelle") for k,v in maps["historical_qualified_summit"].items())
     national=summarize(ids,maps,source)
     print("APLUSPLUS_NATIONAL",json.dumps(national,ensure_ascii=False),flush=True)
     # All municipal coordinates are fixed independently before local outcomes.
@@ -92,8 +136,8 @@ def main():
             local=[k for k,d in near if d<=radius]
             row=summarize(local,maps,source);areas[city][str(radius)]=row
             print("APLUSPLUS_RADIUS",json.dumps({"city":city,"radius":radius,**row},ensure_ascii=False),flush=True)
-    # Exact original raw score is not present in the saved mapping.
-    # Produce a clearly labeled evidence-ranked shortlist, not a false score.
+    # Exact December scores reconstructed and verified against every frozen assignment.
+    # Retain earlier evidence ranking for comparability; additionally rank by actual score.
     nantes=sites["Nantes"]["center"]
     manifest=json.loads((a.territory_delivery/"manifest.json").read_text())
     assert manifest["rarity_sha256"]==APLUS and manifest["catalogue_versions"]==versions
@@ -105,8 +149,27 @@ def main():
         p=source[k];return (-(p.get("mh") or 0),-(p.get("sl") or 0),-bool(p.get("wd")),distance(p,nantes),k)
     rows=[{"id":k,"name":source[k]["n"],"category":source[k].get("c"),"mh":source[k].get("mh",0),"sl":source[k].get("sl",0),"wd":source[k].get("wd"),"distance_km":round(distance(source[k],nantes),3),"status":"manual-review-required"} for k in sorted(pool,key=rank)[:30]]
     write(a.out/"nantes-evidence-shortlist-commune.json",rows)
-    witnesses=[{"id":k,"name":source[k]["n"],"rarities":{label:L[m[k]] for label,m in maps.items()}} for k in ids if source[k]["n"] in WIT]
-    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"limitations":["No forced quota, no municipality cap","Historical mapping replay, not reconstructed raw score","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Summit sensitivity WD or elevation >=2000m or prominence >=150m; thresholds exploratory, missing values not evidence","Distances as the crow flies, not CW5 certified","Nantes shortlist is evidence-ranked within the administrative commune, not exact original-score ranking or completed manual audit","No acquired rarity migration and no publication"]}
+    cutoff=min(scored[k]["sc"] for k in base if base[k]=="remarquable")
+    def audit(k):
+        p=source[k]; e=scored[k]; b=type_base(e); hb=1.5 if e.get("mh")==2 else .75 if e.get("mh")==1 else .5 if e.get("mho") else 0
+        return {"id":k,"name":p["n"],"category":p.get("c"),"subtype":p.get("t2"),"mh":p.get("mh"),"mho":p.get("mho"),"sl":p.get("sl"),"wd":p.get("wd"),"base_points":b,"mh_bonus":hb,"wikipedia_bonus":round(bonus(e)-hb,6),"score":e["sc"],"generic":e["gen"],"historical":base[k],"remarkable_cutoff":cutoff,"candidate":L[maps["historical_qualified_summit"][k]],"status":"manual-review-required"}
+    exact_rows=[audit(k) for k in sorted(pool,key=lambda k:score_key(scored[k]),reverse=True)[:30]]
+    targets=[audit(k) for k in ("a7757147","n2610958611","n1217432889","a15821377") if k in base]
+    assert len(targets)==4
+    for row in targets:print("APLUSPLUS_NANTES_TARGET",json.dumps(row,ensure_ascii=False),flush=True)
+    for row in exact_rows:print("APLUSPLUS_NANTES_EXACT",json.dumps(row,ensure_ascii=False),flush=True)
+    write(a.out/"nantes-exact-score-shortlist.json",exact_rows)
+    witnesses=[{"id":k,"name":source[k]["n"],"rarities":{label:L[m[k]] for label,m in maps.items()}} for k in ids if source[k]["n"] in WIT or source[k]["n"] in metadata["temoins"]]
+    witness_checks={}
+    for name,expected in metadata["temoins"].items():
+        matches=[w for w in witnesses if w["name"]==name]
+        witness_checks[name]={"expected":expected,"matches":matches,"matching_ids":sum(w["rarities"]["historical_qualified_summit"]==expected for w in matches),"nonmatching_ids":sum(w["rarities"]["historical_qualified_summit"]!=expected for w in matches)}
+        print("APLUSPLUS_WITNESS",json.dumps({"name":name,**witness_checks[name]},ensure_ascii=False),flush=True)
+    assert all(w["matching_ids"]>0 for w in witness_checks.values()), "Missing or inconsistent historical witness"
+    # Exact ID-level difference for the selected candidate, staging only.
+    changes=[{"id":k,"name":source[k]["n"],"old":base[k],"new":L[maps["historical_qualified_summit"][k]]} for k in ids if maps["historical_qualified_summit"][k]!=L.index(base[k])]
+    write(a.out/"qualified-summit-changes.json",changes)
+    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"nantes_exact_score_shortlist":exact_rows,"nantes_targets":targets,"historical_witness_checks":witness_checks,"historical_remarkable_cutoff":cutoff,"qualified_summit_changes":len(changes),"limitations":["No forced quota, no municipality cap","Original historical scoring script replay verified against every saved assignment; historical ranking caps retained","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Selected additional summit floor: Wikidata or Wikipedia or known prominence >=150m; no absolute elevation criterion for floor; historical score itself retains its elevation component","Distances as the crow flies, not CW5 certified","Nantes includes both evidence-ranked and exact historical-score top 30; no manual promotion or publication","No acquired rarity migration and no publication"]}
     write(a.out/"report.json",report)
     for row in rows:print("APLUSPLUS_NANTES_REVIEW",json.dumps(row,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
