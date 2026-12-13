@@ -13,6 +13,9 @@ P.add_argument('--output',default='photo-audit.json')
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
 errors=collections.Counter()
+# User visual feedback is scoped to the exact place and filename; never grants rights or publication approval.
+calibration_path=pathlib.Path(__file__).with_name('photo_calibration_grenoble.json')
+calibration={(str(row['place_id']),row['file']):row for row in json.loads(calibration_path.read_text(encoding='utf-8'))['entries']} if calibration_path.exists() else {}
 def request(url,params):
     time.sleep(0.7)
     try:
@@ -27,6 +30,10 @@ def norm(s):
 def classify(p, file, sources, metadata):
     name=norm(p.get('n','')).strip()
     title=norm(file.rsplit('.',1)[0])
+    # Strong subject warning only when the title starts with a secondary object.
+    # Do not penalize cars/passersby or other incidental visual clutter.
+    if re.match(r'^(?:les? |des |un |une )?(?:stickers?|autocollants?|poteau|pole|decret|decree)\b',title) and not re.search(r'\b(stickers?|autocollants?|poteau|decret)\b',name):
+        return 'weak'
     stop={'le','la','les','de','du','des','d','l','un','une','au','aux'}
     generic={'mont','col','sommet','parc','jardin','fort','tour','eglise','chapelle','fontaine','lac','pont','mairie','chateau','belvedere','monument','musee','site','source','grotte','cascade'}
     words=[w for w in name.split() if w not in stop and w not in generic and len(w)>2]
@@ -104,7 +111,11 @@ def search(p):
                 file=page['title'].removeprefix('File:')
                 sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
                 quality=classify(p,file,sources,md)
-                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+                feedback=calibration.get((str(p['id']),file),{})
+                if feedback.get('visual_feedback')=='rejected':
+                    quality='reject'
+                # Preserve identity evidence for accepted weak candidates; visual review is separate.
+                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
@@ -146,7 +157,7 @@ import html
 def esc(v): return html.escape(str(v or ''),quote=True)
 parts=['<!doctype html><meta charset="utf-8"><title>CIMES - revue photos</title><style>body{font:16px system-ui;background:#f8f3ea;color:#173d30;margin:24px}section{border-bottom:1px solid #ccc;padding:15px 0}.grid{display:flex;flex-wrap:wrap;gap:12px}article{width:240px;background:white;padding:10px;border-radius:8px}img{width:240px;height:150px;object-fit:contain;background:#eee}small{display:block;overflow-wrap:anywhere}</style><h1>CIMES - revue visuelle des photos</h1><p>Aucune validation automatique. Vérifier le lieu, le sujet et les droits.</p>']
 for row in rows:
-    cs=[c for c in row['candidates'] if c.get('thumb') and (c.get('quality') in ('priority_review','review') or 'existing' in c.get('sources',[]))]
+    cs=[c for c in row['candidates'] if c.get('thumb') and (c.get('quality') in ('priority_review','review') or c.get('visual_feedback') in ('preferred','accepted','rejected') or 'existing' in c.get('sources',[]))]
     if not cs: continue
     parts.append('<section><h2>'+esc(row['name'])+' - '+esc(row['type'])+'</h2><small>'+esc(row['id'])+' | '+esc(row['lat'])+', '+esc(row['lon'])+'</small><div class="grid">')
     for c in cs:
