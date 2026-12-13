@@ -1,0 +1,37 @@
+name: CIMES 5m - exact mobile geometry delivery staging
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_5m_geometry_delivery.py','.github/workflows/rarete-5m-geometry-delivery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-5m-geometry-delivery
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aplus-5m-delivery-and-access-benchmark-not-live
+          run-id: 49096197823
+          github-token: ${{ github.token }}
+          path: /tmp/delivery
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'ijson>=3,<4'
+      - run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 240 -o /tmp/communes-5m.gz https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2026/geojson/communes-5m.geojson.gz
+          echo '0a315fa7707bd66c779e703a2de2d5ab88e53303df02e1aabde5071f7230a362  /tmp/communes-5m.gz' | sha256sum -c
+      - run: python3 scripts/rarete_5m_geometry_delivery.py --geometry /tmp/communes-5m.gz --delivery /tmp/delivery --out /tmp/rarete-5m-geometry
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aplus-5m-mobile-geometry-not-live
+          path: /tmp/rarete-5m-geometry
+          retention-days: 14
