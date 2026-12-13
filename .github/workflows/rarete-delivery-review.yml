@@ -1,0 +1,38 @@
+name: CIMES A+ - delivery parity and migration review
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_delivery_review.py','.github/workflows/rarete-delivery-review.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-delivery-review
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c34c55be8233c7aa2e06e95a86499b06804bf19f
+          path: published-pinned
+          sparse-checkout: enrichi/rarete
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplus-territoires-audit-not-live
+          run-id: 49094797983
+          github-token: ${{ github.token }}
+          path: /tmp/previous-audit
+      - run: python3 scripts/rarete_delivery_review.py --audit /tmp/previous-audit --old-rarity published-pinned/enrichi/rarete/rarete-par-lieu-corrigee.json --out /tmp/rarete-delivery-review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aplus-delivery-review-not-live
+          path: /tmp/rarete-delivery-review
+          retention-days: 14
