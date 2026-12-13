@@ -1,10 +1,13 @@
-name: CW5 consolidation local topology gate
+name: CW5 consolidation local discovery witness gate
 on:
   push:
     branches: [essai-cw5-exclusions-osm]
     paths:
       - 'scripts/atlas_walk_cw5_consolidation.py'
       - 'scripts/atlas_walk_partition.py'
+      - 'scripts/atlas_walk_cw5_witness.py'
+      - 'scripts/cw5-witness-reader-replay.cjs'
+      - 'scripts/fixtures/cw5-lot27/**'
       - 'scripts/cw5-kerb-reference-probes.json'
       - 'scripts/cw5-discovery-qualify.cjs'
       - 'scripts/fixtures/cw5-app-activity-recorder-821289e5.js'
@@ -44,6 +47,8 @@ jobs:
           python scripts/atlas_walk_cw5_discovery_audit.py --selftest
           python scripts/atlas_walk_partition.py --selftest
           python -m py_compile scripts/atlas_walk_cw5_consolidation.py
+          python scripts/atlas_walk_cw5_witness.py
+          node --check scripts/cw5-witness-reader-replay.cjs
   pinned-source:
     needs: targeted
     # Explicit push opt-in also works when this experimental workflow is not on main.
@@ -163,13 +168,16 @@ jobs:
             data/*/lieux/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Build and authenticate real local CW5 packs
+      - name: Build and authenticate real local CW5 witness packs
         run: |
-          python scripts/atlas_walk_cw5_consolidation.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-kerb-reference-probes.json --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5-exclusions/packs
+          python scripts/atlas_walk_cw5_consolidation.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-kerb-reference-probes.json --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5-exclusions/packs --discovery
+      - name: Replay local packs with exact pinned app reader
+        run: |
+          node --max-old-space-size=4096 scripts/cw5-witness-reader-replay.cjs /tmp/cw5-exclusions/packs "$GITHUB_WORKSPACE/catalogue-pinned" scripts/cw5-kerb-reference-probes.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: CW5-consolidation-voves-topology-not-certified
+          name: CW5-consolidation-voves-witness-not-certified
           path: /tmp/cw5-exclusions/
           retention-days: 7
           if-no-files-found: warn
