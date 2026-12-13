@@ -1,0 +1,26 @@
+name: CW5 OSM exclusion diagnostic
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - 'scripts/atlas_walk_cw5_exclusion_diagnostic.py'
+      - '.github/workflows/atlas-cw5-exclusion-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cw5-exclusion-diagnostic
+  cancel-in-progress: false
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'osmium>=4,<5'
+      - run: |
+          python scripts/atlas_walk_graph.py --selftest
+          python scripts/atlas_walk_cw5_exclusion_diagnostic.py --selftest
