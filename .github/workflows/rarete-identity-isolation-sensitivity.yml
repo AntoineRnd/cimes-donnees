@@ -1,0 +1,51 @@
+name: CIMES identity v2 and summit dominance sensitivity
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - scripts/rarete_identity_isolation_sensitivity.py
+      - .github/workflows/rarete-identity-isolation-sensitivity.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-identity-isolation
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplusplus-comparaison-not-live
+          run-id: 49163087217
+          github-token: ${{ github.token }}
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-nature-direct-evidence-not-live
+          run-id: 49165742374
+          github-token: ${{ github.token }}
+          path: /tmp/nature
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-relief-sensitivity-not-live
+          run-id: 49166387080
+          github-token: ${{ github.token }}
+          path: /tmp/relief
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'scipy>=1.12,<2'
+      - run: python3 -u scripts/rarete_identity_isolation_sensitivity.py --candidate /tmp/candidate --nature /tmp/nature --relief /tmp/relief --out /tmp/identity-isolation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-identity-isolation-not-live
+          path: /tmp/identity-isolation
+          if-no-files-found: warn
+          retention-days: 90
