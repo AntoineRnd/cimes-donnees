@@ -1,0 +1,667 @@
+{
+  "auditRun": 49126403311,
+  "source_sha256": "bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a",
+  "catalogueCommit": "c5fe684ba97e2607b8fba6da49b236f182834879",
+  "cases": [
+    {
+      "city": "quimper-centre",
+      "id": "w94312890",
+      "name": "Chapelle du Saint-Esprit",
+      "theme": "religieux",
+      "center": [
+        47.996798,
+        -4.096227
+      ],
+      "airMeters": 172
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n4938073667",
+      "name": "Ancien Grand séminaire et sa chapelle",
+      "theme": "memoire",
+      "center": [
+        47.996755,
+        -4.095803
+      ],
+      "airMeters": 191
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w1144465773",
+      "name": "Auditorium de la Tour d'Auvergne (Ancienne Chapelle Jésuite)",
+      "theme": "religieux",
+      "center": [
+        47.997663,
+        -4.102926
+      ],
+      "airMeters": 430
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n1162498487",
+      "name": "Musée des Beaux-Arts",
+      "theme": "memoire",
+      "center": [
+        47.996239,
+        -4.102327
+      ],
+      "airMeters": 439
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a188611610",
+      "name": "Cathédrale Saint-Corentin",
+      "theme": "religieux",
+      "center": [
+        47.995623,
+        -4.102194
+      ],
+      "airMeters": 469
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94312010",
+      "name": "Musée Départemental Breton",
+      "theme": "memoire",
+      "center": [
+        47.995202,
+        -4.102039
+      ],
+      "airMeters": 491
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n7333435213",
+      "name": "Calvaire de la Sainte-Trinité",
+      "theme": "religieux",
+      "center": [
+        48.003814,
+        -4.096679
+      ],
+      "airMeters": 625
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94262777",
+      "name": "Église Sainte-Thérèse",
+      "theme": "religieux",
+      "center": [
+        47.992877,
+        -4.091736
+      ],
+      "airMeters": 718
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n3534211867",
+      "name": "Manoir de Missirien",
+      "theme": "pierres",
+      "center": [
+        48.006543,
+        -4.095929
+      ],
+      "airMeters": 933
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94280002",
+      "name": "Manoir des Salles",
+      "theme": "pierres",
+      "center": [
+        48.003374,
+        -4.11339
+      ],
+      "airMeters": 1335
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94265892",
+      "name": "Église Saint-Pierre et Saint-Paul",
+      "theme": "religieux",
+      "center": [
+        48.004117,
+        -4.117428
+      ],
+      "airMeters": 1643
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a63464510",
+      "name": "Parc du Moulin Vert",
+      "theme": "jardins",
+      "center": [
+        48.006963,
+        -4.115943
+      ],
+      "airMeters": 1701
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a1242658532",
+      "name": "Parc de Kervouyec",
+      "theme": "jardins",
+      "center": [
+        48.017466,
+        -4.098448
+      ],
+      "airMeters": 2144
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a91052480",
+      "name": "Étang de Lanniron",
+      "theme": "eau",
+      "center": [
+        47.975295,
+        -4.100023
+      ],
+      "airMeters": 2556
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94291534",
+      "name": "Église Sainte-Claire",
+      "theme": "religieux",
+      "center": [
+        47.989037,
+        -4.130179
+      ],
+      "airMeters": 2657
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a1689293292",
+      "name": "Ancienne carrière de Kerrous",
+      "theme": "eau",
+      "center": [
+        48.012883,
+        -4.059283
+      ],
+      "airMeters": 3259
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n1941582681",
+      "name": "Dolmen de Stang Youenn",
+      "theme": "pierres",
+      "center": [
+        47.979379,
+        -4.055399
+      ],
+      "airMeters": 3749
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94266994",
+      "name": "Vieux Manoir du Quinquis",
+      "theme": "pierres",
+      "center": [
+        47.974671,
+        -4.055628
+      ],
+      "airMeters": 4052
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w86169099",
+      "name": "Château de Keraval",
+      "theme": "pierres",
+      "center": [
+        47.96406,
+        -4.120797
+      ],
+      "airMeters": 4183
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w91940499",
+      "name": "Manoir de Kériner",
+      "theme": "pierres",
+      "center": [
+        47.9791,
+        -4.147465
+      ],
+      "airMeters": 4302
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w91943177",
+      "name": "Manoir de Kerascoet",
+      "theme": "pierres",
+      "center": [
+        47.964758,
+        -4.156032
+      ],
+      "airMeters": 5745
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a79729714",
+      "name": "Étang du Lendu",
+      "theme": "eau",
+      "center": [
+        47.954854,
+        -4.054906
+      ],
+      "airMeters": 5757
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a2327685008",
+      "name": "\"Foënnec Ar Steir\"",
+      "theme": "jardins",
+      "center": [
+        47.956988,
+        -4.144815
+      ],
+      "airMeters": 5793
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n4938217715",
+      "name": "Château de Lezergué",
+      "theme": "pierres",
+      "center": [
+        48.005635,
+        -4.020084
+      ],
+      "airMeters": 5797
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w94272865",
+      "name": "Manoir de Toulven",
+      "theme": "pierres",
+      "center": [
+        47.940216,
+        -4.091869
+      ],
+      "airMeters": 6460
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w310544900",
+      "name": "Manoir de Kerinou",
+      "theme": "pierres",
+      "center": [
+        47.954158,
+        -4.033523
+      ],
+      "airMeters": 6815
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w310031262",
+      "name": "Chapelle Sainte-Cécile",
+      "theme": "religieux",
+      "center": [
+        48.055349,
+        -4.039436
+      ],
+      "airMeters": 7670
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w1204032677",
+      "name": "Menhir de Squernec",
+      "theme": "pierres",
+      "center": [
+        47.989595,
+        -4.20122
+      ],
+      "airMeters": 7799
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w86171274",
+      "name": "Église Saint-Mellon",
+      "theme": "religieux",
+      "center": [
+        47.935458,
+        -4.153308
+      ],
+      "airMeters": 8132
+    },
+    {
+      "city": "quimper-centre",
+      "id": "a305653770",
+      "name": "Étang du Mur",
+      "theme": "eau",
+      "center": [
+        47.95218,
+        -4.009191
+      ],
+      "airMeters": 8313
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w91097413",
+      "name": "Manoir de Créac'h Quéta",
+      "theme": "pierres",
+      "center": [
+        47.929566,
+        -4.048342
+      ],
+      "airMeters": 8454
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w310544652",
+      "name": "Château du Mur",
+      "theme": "pierres",
+      "center": [
+        47.951294,
+        -4.007653
+      ],
+      "airMeters": 8464
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w195905016",
+      "name": "Chapelle Saint-André",
+      "theme": "religieux",
+      "center": [
+        48.025961,
+        -3.991178
+      ],
+      "airMeters": 8469
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n8452652345",
+      "name": "Menhir de Kermenhir",
+      "theme": "pierres",
+      "center": [
+        48.057135,
+        -4.021593
+      ],
+      "airMeters": 8635
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w91124896",
+      "name": "Manoir de Kervern",
+      "theme": "pierres",
+      "center": [
+        47.920895,
+        -4.11023
+      ],
+      "airMeters": 8651
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n8481818225",
+      "name": "Menhir dit le Pied de Saint-Eloi",
+      "theme": "pierres",
+      "center": [
+        48.039112,
+        -3.993393
+      ],
+      "airMeters": 8961
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n6723548389",
+      "name": "Fontaine de Kerdévot",
+      "theme": "eau",
+      "center": [
+        48.007084,
+        -3.976159
+      ],
+      "airMeters": 9059
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w195931566",
+      "name": "Église Saint-Fiacre",
+      "theme": "religieux",
+      "center": [
+        48.0422,
+        -4.204915
+      ],
+      "airMeters": 9387
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n12877683142",
+      "name": "Lavoir de Luzurtul",
+      "theme": "eau",
+      "center": [
+        47.941791,
+        -4.000845
+      ],
+      "airMeters": 9529
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n3806927353",
+      "name": "Chantier archéo Ruines villa Romaine",
+      "theme": "pierres",
+      "center": [
+        47.91714,
+        -4.14875
+      ],
+      "airMeters": 9797
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n3962214574",
+      "name": "Ruines Romaines",
+      "theme": "pierres",
+      "center": [
+        47.916576,
+        -4.14908
+      ],
+      "airMeters": 9864
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n1870136794",
+      "name": "Fontaine et Calvaire du Drennec",
+      "theme": "religieux",
+      "center": [
+        47.909495,
+        -4.07206
+      ],
+      "airMeters": 10040
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w86170186",
+      "name": "Château de Pérennou",
+      "theme": "pierres",
+      "center": [
+        47.913656,
+        -4.152171
+      ],
+      "airMeters": 10253
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n3955762255",
+      "name": "Cairn mégalithique avec dolmens",
+      "theme": "pierres",
+      "center": [
+        47.998154,
+        -3.955799
+      ],
+      "airMeters": 10521
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n3924412307",
+      "name": "Puits",
+      "theme": "eau",
+      "center": [
+        48.06222,
+        -3.977329
+      ],
+      "airMeters": 11407
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w327970824",
+      "name": "Chapelle Saint-Tugdual",
+      "theme": "religieux",
+      "center": [
+        48.063152,
+        -3.97829
+      ],
+      "airMeters": 11417
+    },
+    {
+      "city": "quimper-centre",
+      "id": "w91230158",
+      "name": "Château de Cheffontaines",
+      "theme": "pierres",
+      "center": [
+        47.895897,
+        -4.053928
+      ],
+      "airMeters": 11823
+    },
+    {
+      "city": "quimper-centre",
+      "id": "n4938217708",
+      "name": "Château du Hilguy",
+      "theme": "pierres",
+      "center": [
+        47.981913,
+        -4.254834
+      ],
+      "airMeters": 11870
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356892039",
+      "name": "Pierre au Grès",
+      "theme": "pierres",
+      "center": [
+        48.258157,
+        1.587771
+      ],
+      "airMeters": 1709
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356892038",
+      "name": "Pierre de Roinville",
+      "theme": "pierres",
+      "center": [
+        48.250692,
+        1.599424
+      ],
+      "airMeters": 2303
+    },
+    {
+      "city": "voves-centre",
+      "id": "n4579259134",
+      "name": "Château de Reverseaux",
+      "theme": "pierres",
+      "center": [
+        48.268006,
+        1.565932
+      ],
+      "airMeters": 2513
+    },
+    {
+      "city": "voves-centre",
+      "id": "w413686887",
+      "name": "Église Saint-Jacques",
+      "theme": "religieux",
+      "center": [
+        48.212198,
+        1.598987
+      ],
+      "airMeters": 6583
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356892037",
+      "name": "La Couvre-Clair",
+      "theme": "pierres",
+      "center": [
+        48.221586,
+        1.533183
+      ],
+      "airMeters": 7402
+    },
+    {
+      "city": "voves-centre",
+      "id": "w414200969",
+      "name": "Église Saint-Léger",
+      "theme": "religieux",
+      "center": [
+        48.192988,
+        1.575403
+      ],
+      "airMeters": 8900
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356910000",
+      "name": "Grosse Pierre d'Ymorville",
+      "theme": "pierres",
+      "center": [
+        48.351238,
+        1.648951
+      ],
+      "airMeters": 9601
+    },
+    {
+      "city": "voves-centre",
+      "id": "w459836511",
+      "name": "Église Saint-Martin",
+      "theme": "religieux",
+      "center": [
+        48.301693,
+        1.477663
+      ],
+      "airMeters": 9623
+    },
+    {
+      "city": "voves-centre",
+      "id": "w413133315",
+      "name": "Église Saint-Martin",
+      "theme": "religieux",
+      "center": [
+        48.216968,
+        1.703587
+      ],
+      "airMeters": 9800
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356892028",
+      "name": "Pierre Levée",
+      "theme": "pierres",
+      "center": [
+        48.241202,
+        1.732158
+      ],
+      "airMeters": 10379
+    },
+    {
+      "city": "voves-centre",
+      "id": "a1876104670",
+      "name": "Parc Eugène Cellot",
+      "theme": "jardins",
+      "center": [
+        48.363323,
+        1.632335
+      ],
+      "airMeters": 10506
+    },
+    {
+      "city": "voves-centre",
+      "id": "n8356909936",
+      "name": "Pierre Nochat",
+      "theme": "pierres",
+      "center": [
+        48.364979,
+        1.557793
+      ],
+      "airMeters": 10853
+    }
+  ]
+}
