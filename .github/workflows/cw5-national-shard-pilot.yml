@@ -4,6 +4,7 @@ on:
     branches: [essai-cw5-exclusions-osm]
     paths:
       - .github/workflows/cw5-national-shard-pilot.yml
+      - scripts/atlas_walk_cw5_national_candidate.py
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +50,8 @@ jobs:
             data/*/lieux/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: Test regional source validation before downloading inputs
+        run: python scripts/atlas_walk_cw5_national_candidate.py selftest
       - name: Restore authenticated immutable inputs
         env:
           GH_TOKEN: ${{ github.token }}
