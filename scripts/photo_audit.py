@@ -15,8 +15,10 @@ a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
 errors=collections.Counter()
 # User visual feedback is scoped to the exact place and filename; never grants rights or publication approval.
-calibration_path=pathlib.Path(__file__).with_name('photo_calibration_grenoble.json')
-calibration={(str(row['place_id']),row['file']):row for row in json.loads(calibration_path.read_text(encoding='utf-8'))['entries']} if calibration_path.exists() else {}
+calibration={}
+for calibration_path in sorted(pathlib.Path(__file__).parent.glob('photo_calibration_*.json')):
+    for row in json.loads(calibration_path.read_text(encoding='utf-8'))['entries']:
+        calibration[(str(row['place_id']),row['file'])]=row
 def request(url,params):
     time.sleep(0.7)
     try:
@@ -113,10 +115,14 @@ def search(p):
                 sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
                 quality=classify(p,file,sources,md)
                 feedback=calibration.get((str(p['id']),file),{})
-                if feedback.get('visual_feedback')=='rejected':
+                identity_assessment=feedback.get('identity_assessment','unverified')
+                identity_hold=identity_assessment in ('suspected_mismatch','wrong_subject')
+                if feedback.get('visual_feedback')=='rejected' or identity_assessment=='wrong_subject':
                     quality='reject'
+                elif identity_hold:
+                    quality='weak'
                 # Preserve identity evidence for accepted weak candidates; visual review is separate.
-                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
