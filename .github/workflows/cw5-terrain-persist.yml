@@ -1,0 +1,47 @@
+name: CW5 persist initial verified terrain snapshot to R2
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - .github/workflows/cw5-terrain-persist.yml
+      - scripts/atlas_walk_cw5_terrain_r2.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-terrain-persist
+  cancel-in-progress: false
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'boto3>=1.37,<2'
+      - name: Recover actual validated lot29 elevations, no IGN request
+        run: |
+          set -euo pipefail
+          gh run download 49146693946 -n CW5-lot29-connected-roundtrip-not-certified -D /tmp/cw5-lot29
+          src=/tmp/cw5-lot29/besayes/summit-terrain.json
+          test -f "$src"
+          python scripts/atlas_walk_cw5_terrain_r2.py seed --db /tmp/terrain.sqlite --source "$src"
+      - name: Write immutable private snapshot and verify restored bytes
+        run: |
+          set -euo pipefail
+          python scripts/atlas_walk_cw5_terrain_r2.py upload --db /tmp/terrain.sqlite | tee /tmp/terrain-snapshot.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-initial-terrain-snapshot-reference
+          path: /tmp/terrain-snapshot.txt
+          retention-days: 90
