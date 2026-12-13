@@ -1,0 +1,111 @@
+name: CW5 national staged shard pilot
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths:
+      - .github/workflows/cw5-national-shard-pilot.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-national-shard-pilot
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+  MANIFEST_SHA: 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687
+  PLAN_SHA: d436b6609b8008006a704c52752f758958218782e7e202be28ce49890f1c9f28
+  CATALOGUE_SHA: c5fe684ba97e2607b8fba6da49b236f182834879
+jobs:
+  demand:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [g90_11, g96_3, g97_4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Restore authenticated immutable inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw5-frozen /tmp/cw5-pilot
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/cw5-frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/cw5-frozen
+          echo "$PLAN_SHA  /tmp/cw5-frozen/shard-plan.json" | sha256sum -c -
+          echo "$MANIFEST_SHA  /tmp/cw5-frozen/regional-sources.json" | sha256sum -c -
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/cw5-frozen/regional-sources.json --manifest-sha "$MANIFEST_SHA" --shard "$SHARD" --target /tmp/region.osm.pbf
+      - name: Generate exact offline terrain demand for a national-plan shard
+        run: |
+          set -euo pipefail
+          python scripts/atlas_walk_cw5_national_candidate.py demand --plan /tmp/cw5-frozen/shard-plan.json --source /tmp/region.osm.pbf --source-sha "$SOURCE_SHA" --regional-manifest /tmp/cw5-frozen/regional-sources.json --regional-manifest-sha "$MANIFEST_SHA" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --catalogue-commit "$CATALOGUE_SHA" --shard "$SHARD" --db /tmp/cw5-pilot/demand.sqlite --out /tmp/cw5-pilot/stage
+          python - <<'PY'
+          import collections,hashlib,json,os,pathlib,sqlite3
+          p=pathlib.Path('/tmp/cw5-pilot')
+          with sqlite3.connect(p/'demand.sqlite') as db:
+              assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+              n=db.execute('select count(*) from demand').fetchone()[0]
+          statuses=json.loads((p/'stage/summit-status.json').read_text())
+          report={'shard':os.environ['SHARD'],'demandCoordinates':n,'summits':len(statuses),'statusCounts':dict(collections.Counter(statuses.values())),'demandSha256':hashlib.sha256((p/'demand.sqlite').read_bytes()).hexdigest(),'status':'offline-demand-only-not-certified'}
+          (p/'report.json').write_text(json.dumps(report,indent=2))
+          print('CW5_NATIONAL_SHARD_PILOT',json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-shard-pilot-${{ matrix.shard }}-not-certified
+          path: |
+            /tmp/cw5-pilot/demand.sqlite
+            /tmp/cw5-pilot/report.json
+            /tmp/cw5-pilot/stage/summit-status.json
+          retention-days: 90
+          if-no-files-found: error
+  gate:
+    needs: demand
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-pilot
+      - run: |
+          python - <<'PY'
+          import json,pathlib,sqlite3,hashlib
+          p=pathlib.Path('/tmp/cw5-pilot')
+          reports=[];owners=set();points=set()
+          for f in sorted(p.glob('*/report.json')):
+              r=json.loads(f.read_text());dbpath=f.parent/'demand.sqlite'
+              assert hashlib.sha256(dbpath.read_bytes()).hexdigest()==r['demandSha256']
+              with sqlite3.connect(dbpath) as db:
+                  rows=set(db.execute('select lat,lon from demand'))
+              assert len(rows)==r['demandCoordinates']
+              ids=set(json.loads((f.parent/'stage/summit-status.json').read_text()))
+              assert len(ids)==r['summits'] and not (ids&owners)
+              owners.update(ids);points.update(rows);reports.append(r)
+          assert {r['shard'] for r in reports}=={'g90_11','g96_3','g97_4'}
+          print('CW5_NATIONAL_PILOT_GATE',json.dumps({'shards':len(reports),'uniqueSummits':len(owners),'uniqueDemandCoordinates':len(points),'status':'demand-only-not-certified'}))
+          PY
