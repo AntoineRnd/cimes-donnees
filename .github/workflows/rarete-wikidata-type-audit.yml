@@ -1,46 +1,21 @@
-name: CIMES Wikidata physical-place rarity audit
+name: CIMES national direct Wikidata type audit (V1)
 on:
   push:
     branches: [essai-raretes-territoriales]
     paths:
-      - scripts/rarete_wikidata_type_audit.py
       - .github/workflows/rarete-wikidata-type-audit.yml
+      - scripts/rarete_wikidata_direct_national.py
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: rarete-wikidata-type-audit
+  group: rarete-wikidata-direct-national
   cancel-in-progress: false
 jobs:
-  pilot:
+  national-direct:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            scripts
-            enrichi
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: rarete-Aplusplus-comparaison-not-live
-          run-id: 49163087217
-          github-token: ${{ github.token }}
-          path: /tmp/candidate
-      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
-      - run: python3 scripts/rarete_wikidata_type_audit.py --candidate /tmp/candidate --out /tmp/wd-pilot --pilot-only
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rarity-wikidata-pilot-not-live
-          path: /tmp/wd-pilot
-          if-no-files-found: warn
-          retention-days: 30
-  national:
-    needs: pilot
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,16 +30,23 @@ jobs:
           github-token: ${{ github.token }}
           path: /tmp/candidate
       - uses: actions/download-artifact@v4
-        with:
-          name: rarity-wikidata-pilot-not-live
-          path: /tmp/wd-pilot
-      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
-      - name: Audit the frozen candidate with Wikidata type evidence
-        run: python3 scripts/rarete_wikidata_type_audit.py --candidate /tmp/candidate --cache /tmp/wd-pilot/wikidata-type-cache.json --out /tmp/wd-national
-      - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: rarity-wikidata-national-audit-not-live
-          path: /tmp/wd-national
+          run-id: 49163645632
+          github-token: ${{ github.token }}
+          path: /tmp/old-audit
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-identity-isolation-not-live
+          run-id: 49167670420
+          github-token: ${{ github.token }}
+          path: /tmp/isolation
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'scipy>=1.12,<2'
+      - run: python3 -u scripts/rarete_wikidata_direct_national.py --candidate /tmp/candidate --old-audit /tmp/old-audit --isolation /tmp/isolation --out /tmp/wd-direct
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-wikidata-national-direct-not-live
+          path: /tmp/wd-direct
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
