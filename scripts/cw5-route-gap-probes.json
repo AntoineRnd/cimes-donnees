@@ -1,0 +1,1283 @@
+{
+  "schema": 1,
+  "sourceRun": 49130838361,
+  "sourceSnapshotSha256": "bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a",
+  "referenceReportSha256": "f77eb944e66c3d1f1763fbe4f6ff3d8656bc9121d832bfe094dc412fcd415ec4",
+  "stepMeters": 10,
+  "thresholdMeters": 15,
+  "cases": [
+    {
+      "city": "quimper",
+      "id": "a77466694",
+      "name": "Jardin du Théâtre",
+      "flag": "detour-review",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "target": [
+        47.994351,
+        -4.097415
+      ],
+      "orsMeters": 621,
+      "samples": 64,
+      "missingSamples": 1,
+      "missingPercent": 1.6,
+      "gaps": [
+        {
+          "fromMeters": 510,
+          "toMeters": 510,
+          "samples": 1
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          47.996183,
+          -4.102037
+        ],
+        "gapMeters": 11.91,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 620.7922451342732,
+        "point": [
+          47.994306,
+          -4.097402
+        ],
+        "gapMeters": 0.07,
+        "nearestRawNodeIds": [
+          13722019039,
+          13722019040
+        ],
+        "missing": false
+      },
+      "requests": 21,
+      "bytes": 1468082,
+      "missingSpans": [
+        {
+          "city": "quimper",
+          "id": "a77466694",
+          "fromMeters": 510,
+          "toMeters": 510,
+          "points": [
+            {
+              "at": 510,
+              "lat": 47.994974,
+              "lon": -4.09801,
+              "gap": 17.54
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "quimper",
+      "id": "a188611610",
+      "name": "Cathédrale Saint-Corentin",
+      "flag": "missing-packed-attachment",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "target": [
+        47.995623,
+        -4.102194
+      ],
+      "orsMeters": 70.6,
+      "samples": 9,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          47.996183,
+          -4.102037
+        ],
+        "gapMeters": 11.91,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 70.10354872551208,
+        "point": [
+          47.995815,
+          -4.102165
+        ],
+        "gapMeters": 3.6,
+        "nearestRawNodeIds": [
+          330351136,
+          9196502120
+        ],
+        "missing": false
+      },
+      "requests": 0,
+      "bytes": 0,
+      "missingSpans": []
+    },
+    {
+      "city": "quimper",
+      "id": "n1162498487",
+      "name": "Musée des Beaux-Arts",
+      "flag": "missing-packed-attachment",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "target": [
+        47.996239,
+        -4.102327
+      ],
+      "orsMeters": 22.2,
+      "samples": 4,
+      "missingSamples": 3,
+      "missingPercent": 75,
+      "gaps": [
+        {
+          "fromMeters": 10,
+          "toMeters": 22,
+          "samples": 3
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          47.996183,
+          -4.102037
+        ],
+        "gapMeters": 11.91,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 22.173173016705988,
+        "point": [
+          47.996206,
+          -4.102333
+        ],
+        "gapMeters": 33.41,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": true
+      },
+      "requests": 0,
+      "bytes": 0,
+      "missingSpans": [
+        {
+          "city": "quimper",
+          "id": "n1162498487",
+          "fromMeters": 10,
+          "toMeters": 22,
+          "points": [
+            {
+              "at": 10,
+              "lat": 47.996193,
+              "lon": -4.10217,
+              "gap": 21.48
+            },
+            {
+              "at": 20,
+              "lat": 47.996204,
+              "lon": -4.102304,
+              "gap": 31.26
+            },
+            {
+              "at": 22,
+              "lat": 47.996206,
+              "lon": -4.102333,
+              "gap": 33.41
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "quimper",
+      "id": "w94312010",
+      "name": "Musée Départemental Breton",
+      "flag": "missing-packed-attachment",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "target": [
+        47.995202,
+        -4.102039
+      ],
+      "orsMeters": 252.3,
+      "samples": 27,
+      "missingSamples": 2,
+      "missingPercent": 7.4,
+      "gaps": [
+        {
+          "fromMeters": 130,
+          "toMeters": 140,
+          "samples": 2
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          47.996183,
+          -4.102037
+        ],
+        "gapMeters": 11.91,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 252.21580637711,
+        "point": [
+          47.99521,
+          -4.101958
+        ],
+        "gapMeters": 0.01,
+        "nearestRawNodeIds": [
+          9184247929,
+          9855701429
+        ],
+        "missing": false
+      },
+      "requests": 0,
+      "bytes": 0,
+      "missingSpans": [
+        {
+          "city": "quimper",
+          "id": "w94312010",
+          "fromMeters": 130,
+          "toMeters": 140,
+          "points": [
+            {
+              "at": 130,
+              "lat": 47.995713,
+              "lon": -4.102805,
+              "gap": 15.01
+            },
+            {
+              "at": 140,
+              "lat": 47.995624,
+              "lon": -4.102824,
+              "gap": 15.35
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "quimper",
+      "id": "a63464510",
+      "name": "Parc du Moulin Vert",
+      "flag": "missing-packed-attachment",
+      "center": [
+        47.996194,
+        -4.102035
+      ],
+      "target": [
+        48.006963,
+        -4.115943
+      ],
+      "orsMeters": 1996.3,
+      "samples": 201,
+      "missingSamples": 4,
+      "missingPercent": 2,
+      "gaps": [
+        {
+          "fromMeters": 10,
+          "toMeters": 40,
+          "samples": 4
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          47.996183,
+          -4.102037
+        ],
+        "gapMeters": 11.91,
+        "nearestRawNodeIds": [
+          3282930811,
+          7053230187
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 1996.0504092375309,
+        "point": [
+          48.006972,
+          -4.116018
+        ],
+        "gapMeters": 0.04,
+        "nearestRawNodeIds": [
+          1037674670,
+          3737266030
+        ],
+        "missing": false
+      },
+      "requests": 12,
+      "bytes": 305351,
+      "missingSpans": [
+        {
+          "city": "quimper",
+          "id": "a63464510",
+          "fromMeters": 10,
+          "toMeters": 40,
+          "points": [
+            {
+              "at": 10,
+              "lat": 47.996193,
+              "lon": -4.10217,
+              "gap": 21.48
+            },
+            {
+              "at": 20,
+              "lat": 47.996204,
+              "lon": -4.102304,
+              "gap": 31.27
+            },
+            {
+              "at": 30,
+              "lat": 47.996214,
+              "lon": -4.102437,
+              "gap": 33.1
+            },
+            {
+              "at": 40,
+              "lat": 47.996225,
+              "lon": -4.102571,
+              "gap": 23.09
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "voves",
+      "id": "n8356892039",
+      "name": "Pierre au Grès",
+      "flag": "missing-packed-attachment",
+      "center": [
+        48.2724990845,
+        1.62753999233
+      ],
+      "target": [
+        48.258157,
+        1.587771
+      ],
+      "orsMeters": 3559.2,
+      "samples": 357,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          48.272502,
+          1.627491
+        ],
+        "gapMeters": 0.05,
+        "nearestRawNodeIds": [
+          13084238366,
+          13456612030
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 3559.2783387513014,
+        "point": [
+          48.258929,
+          1.587312
+        ],
+        "gapMeters": 0.01,
+        "nearestRawNodeIds": [
+          5045382410,
+          5045382415
+        ],
+        "missing": false
+      },
+      "requests": 42,
+      "bytes": 401422,
+      "missingSpans": []
+    },
+    {
+      "city": "voves",
+      "id": "w598905900",
+      "name": "Église Saint-Pierre et Saint-Paul",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        48.2724990845,
+        1.62753999233
+      ],
+      "target": [
+        48.257794,
+        1.567206
+      ],
+      "orsMeters": 5575.1,
+      "samples": 559,
+      "missingSamples": 19,
+      "missingPercent": 3.4,
+      "gaps": [
+        {
+          "fromMeters": 5230,
+          "toMeters": 5230,
+          "samples": 1
+        },
+        {
+          "fromMeters": 5270,
+          "toMeters": 5390,
+          "samples": 13
+        },
+        {
+          "fromMeters": 5430,
+          "toMeters": 5430,
+          "samples": 1
+        },
+        {
+          "fromMeters": 5470,
+          "toMeters": 5500,
+          "samples": 4
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          48.272502,
+          1.627491
+        ],
+        "gapMeters": 0.05,
+        "nearestRawNodeIds": [
+          13084238366,
+          13456612030
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 5575.089846643785,
+        "point": [
+          48.257832,
+          1.567095
+        ],
+        "gapMeters": 0.01,
+        "nearestRawNodeIds": [
+          295067698,
+          7171317331
+        ],
+        "missing": false
+      },
+      "requests": 7,
+      "bytes": 4380,
+      "missingSpans": [
+        {
+          "city": "voves",
+          "id": "w598905900",
+          "fromMeters": 5230,
+          "toMeters": 5230,
+          "points": [
+            {
+              "at": 5230,
+              "lat": 48.256239,
+              "lon": 1.569796,
+              "gap": 18.25
+            }
+          ]
+        },
+        {
+          "city": "voves",
+          "id": "w598905900",
+          "fromMeters": 5270,
+          "toMeters": 5390,
+          "points": [
+            {
+              "at": 5270,
+              "lat": 48.256493,
+              "lon": 1.569412,
+              "gap": 18.25
+            },
+            {
+              "at": 5280,
+              "lat": 48.256555,
+              "lon": 1.569316,
+              "gap": 26.65
+            },
+            {
+              "at": 5290,
+              "lat": 48.256618,
+              "lon": 1.569219,
+              "gap": 35.09
+            },
+            {
+              "at": 5300,
+              "lat": 48.256681,
+              "lon": 1.569122,
+              "gap": 43.53
+            },
+            {
+              "at": 5310,
+              "lat": 48.256744,
+              "lon": 1.569025,
+              "gap": null
+            },
+            {
+              "at": 5320,
+              "lat": 48.256806,
+              "lon": 1.568929,
+              "gap": null
+            },
+            {
+              "at": 5330,
+              "lat": 48.256877,
+              "lon": 1.568845,
+              "gap": null
+            },
+            {
+              "at": 5340,
+              "lat": 48.256947,
+              "lon": 1.568761,
+              "gap": null
+            },
+            {
+              "at": 5350,
+              "lat": 48.257023,
+              "lon": 1.568689,
+              "gap": null
+            },
+            {
+              "at": 5360,
+              "lat": 48.257101,
+              "lon": 1.568621,
+              "gap": 46.36
+            },
+            {
+              "at": 5370,
+              "lat": 48.257179,
+              "lon": 1.568553,
+              "gap": 36.51
+            },
+            {
+              "at": 5380,
+              "lat": 48.257257,
+              "lon": 1.568486,
+              "gap": 26.66
+            },
+            {
+              "at": 5390,
+              "lat": 48.257334,
+              "lon": 1.568418,
+              "gap": 16.81
+            }
+          ]
+        },
+        {
+          "city": "voves",
+          "id": "w598905900",
+          "fromMeters": 5430,
+          "toMeters": 5430,
+          "points": [
+            {
+              "at": 5430,
+              "lat": 48.257658,
+              "lon": 1.568183,
+              "gap": 22.95
+            }
+          ]
+        },
+        {
+          "city": "voves",
+          "id": "w598905900",
+          "fromMeters": 5470,
+          "toMeters": 5500,
+          "points": [
+            {
+              "at": 5470,
+              "lat": 48.257977,
+              "lon": 1.56794,
+              "gap": 15.4
+            },
+            {
+              "at": 5480,
+              "lat": 48.258044,
+              "lon": 1.56785,
+              "gap": 25.33
+            },
+            {
+              "at": 5490,
+              "lat": 48.258109,
+              "lon": 1.567757,
+              "gap": 26.1
+            },
+            {
+              "at": 5500,
+              "lat": 48.258174,
+              "lon": 1.567664,
+              "gap": 16.15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "paris",
+      "id": "a10026728",
+      "name": "Tour Eiffel",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        48.857019,
+        2.352848
+      ],
+      "target": [
+        48.858269,
+        2.294514
+      ],
+      "orsMeters": 4811,
+      "samples": 482,
+      "missingSamples": 5,
+      "missingPercent": 1,
+      "gaps": [
+        {
+          "fromMeters": 4680,
+          "toMeters": 4690,
+          "samples": 2
+        },
+        {
+          "fromMeters": 4750,
+          "toMeters": 4760,
+          "samples": 2
+        },
+        {
+          "fromMeters": 4806,
+          "toMeters": 4806,
+          "samples": 1
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          48.857069,
+          2.352876
+        ],
+        "gapMeters": 1.97,
+        "nearestRawNodeIds": [
+          11057023414,
+          11086051783
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 4805.945885642544,
+        "point": [
+          48.858294,
+          2.294475
+        ],
+        "gapMeters": 19.34,
+        "nearestRawNodeIds": [
+          654054737,
+          3139592859
+        ],
+        "missing": true
+      },
+      "requests": 39,
+      "bytes": 2105105,
+      "missingSpans": [
+        {
+          "city": "paris",
+          "id": "a10026728",
+          "fromMeters": 4680,
+          "toMeters": 4690,
+          "points": [
+            {
+              "at": 4680,
+              "lat": 48.858737,
+              "lon": 2.295903,
+              "gap": 17.63
+            },
+            {
+              "at": 4690,
+              "lat": 48.858654,
+              "lon": 2.295852,
+              "gap": 23.5
+            }
+          ]
+        },
+        {
+          "city": "paris",
+          "id": "a10026728",
+          "fromMeters": 4750,
+          "toMeters": 4760,
+          "points": [
+            {
+              "at": 4750,
+              "lat": 48.858427,
+              "lon": 2.295154,
+              "gap": 21.69
+            },
+            {
+              "at": 4760,
+              "lat": 48.858423,
+              "lon": 2.295018,
+              "gap": 16.97
+            }
+          ]
+        },
+        {
+          "city": "paris",
+          "id": "a10026728",
+          "fromMeters": 4806,
+          "toMeters": 4806,
+          "points": [
+            {
+              "at": 4806,
+              "lat": 48.858294,
+              "lon": 2.294475,
+              "gap": 19.34
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "paris",
+      "id": "n14080384533",
+      "name": "Place des Vosges",
+      "flag": "missing-packed-attachment",
+      "center": [
+        48.857019,
+        2.352848
+      ],
+      "target": [
+        48.855631,
+        2.365535
+      ],
+      "orsMeters": 1163.4,
+      "samples": 118,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          48.857069,
+          2.352876
+        ],
+        "gapMeters": 1.97,
+        "nearestRawNodeIds": [
+          11057023414,
+          11086051783
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 1163.067180045676,
+        "point": [
+          48.855755,
+          2.36548
+        ],
+        "gapMeters": 0.58,
+        "nearestRawNodeIds": [
+          8780866147,
+          9891230080
+        ],
+        "missing": false
+      },
+      "requests": 6,
+      "bytes": 314843,
+      "missingSpans": []
+    },
+    {
+      "city": "lyon",
+      "id": "w29179429",
+      "name": "Basilique Notre-Dame de Fourvière",
+      "flag": "missing-packed-attachment",
+      "center": [
+        45.7676905,
+        4.8353706
+      ],
+      "target": [
+        45.762393,
+        4.822781
+      ],
+      "orsMeters": 1472.8,
+      "samples": 149,
+      "missingSamples": 12,
+      "missingPercent": 8.1,
+      "gaps": [
+        {
+          "fromMeters": 1190,
+          "toMeters": 1300,
+          "samples": 12
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          45.767884,
+          4.835336
+        ],
+        "gapMeters": 0.55,
+        "nearestRawNodeIds": [
+          12073236555,
+          12073236556
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 1472.5184834862214,
+        "point": [
+          45.762393,
+          4.822781
+        ],
+        "gapMeters": 10.46,
+        "nearestRawNodeIds": [
+          3890739921,
+          12197524072
+        ],
+        "missing": false
+      },
+      "requests": 24,
+      "bytes": 1104764,
+      "missingSpans": [
+        {
+          "city": "lyon",
+          "id": "w29179429",
+          "fromMeters": 1190,
+          "toMeters": 1300,
+          "points": [
+            {
+              "at": 1190,
+              "lat": 45.764092,
+              "lon": 4.82262,
+              "gap": 24.17
+            },
+            {
+              "at": 1200,
+              "lat": 45.764004,
+              "lon": 4.822647,
+              "gap": 33.4
+            },
+            {
+              "at": 1210,
+              "lat": 45.763916,
+              "lon": 4.822674,
+              "gap": 42.98
+            },
+            {
+              "at": 1220,
+              "lat": 45.763836,
+              "lon": 4.822682,
+              "gap": null
+            },
+            {
+              "at": 1230,
+              "lat": 45.763812,
+              "lon": 4.822558,
+              "gap": null
+            },
+            {
+              "at": 1240,
+              "lat": 45.763789,
+              "lon": 4.822434,
+              "gap": 42.18
+            },
+            {
+              "at": 1250,
+              "lat": 45.763765,
+              "lon": 4.822309,
+              "gap": 32.79
+            },
+            {
+              "at": 1260,
+              "lat": 45.763699,
+              "lon": 4.822244,
+              "gap": 24.43
+            },
+            {
+              "at": 1270,
+              "lat": 45.763609,
+              "lon": 4.822237,
+              "gap": 20.37
+            },
+            {
+              "at": 1280,
+              "lat": 45.76352,
+              "lon": 4.82223,
+              "gap": 20.73
+            },
+            {
+              "at": 1290,
+              "lat": 45.76343,
+              "lon": 4.82222,
+              "gap": 25.28
+            },
+            {
+              "at": 1300,
+              "lat": 45.76334,
+              "lon": 4.82221,
+              "gap": 16.97
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "lyon",
+      "id": "a8154414",
+      "name": "Parc de la Tête d'Or",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        45.7676905,
+        4.8353706
+      ],
+      "target": [
+        45.778813,
+        4.853185
+      ],
+      "orsMeters": 2278.9,
+      "samples": 229,
+      "missingSamples": 11,
+      "missingPercent": 4.8,
+      "gaps": [
+        {
+          "fromMeters": 250,
+          "toMeters": 250,
+          "samples": 1
+        },
+        {
+          "fromMeters": 1640,
+          "toMeters": 1640,
+          "samples": 1
+        },
+        {
+          "fromMeters": 1980,
+          "toMeters": 2060,
+          "samples": 9
+        }
+      ],
+      "first": {
+        "at": 0,
+        "point": [
+          45.767884,
+          4.835336
+        ],
+        "gapMeters": 0.55,
+        "nearestRawNodeIds": [
+          12073236555,
+          12073236556
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 2278.7123261546726,
+        "point": [
+          45.778836,
+          4.853188
+        ],
+        "gapMeters": 0.07,
+        "nearestRawNodeIds": [
+          271227734,
+          3920625541
+        ],
+        "missing": false
+      },
+      "requests": 11,
+      "bytes": 439604,
+      "missingSpans": [
+        {
+          "city": "lyon",
+          "id": "a8154414",
+          "fromMeters": 250,
+          "toMeters": 250,
+          "points": [
+            {
+              "at": 250,
+              "lat": 45.768541,
+              "lon": 4.838076,
+              "gap": 16.98
+            }
+          ]
+        },
+        {
+          "city": "lyon",
+          "id": "a8154414",
+          "fromMeters": 1640,
+          "toMeters": 1640,
+          "points": [
+            {
+              "at": 1640,
+              "lat": 45.777253,
+              "lon": 4.845677,
+              "gap": 16.18
+            }
+          ]
+        },
+        {
+          "city": "lyon",
+          "id": "a8154414",
+          "fromMeters": 1980,
+          "toMeters": 2060,
+          "points": [
+            {
+              "at": 1980,
+              "lat": 45.777631,
+              "lon": 4.850017,
+              "gap": 20.01
+            },
+            {
+              "at": 1990,
+              "lat": 45.777645,
+              "lon": 4.850145,
+              "gap": 21.94
+            },
+            {
+              "at": 2000,
+              "lat": 45.777659,
+              "lon": 4.850272,
+              "gap": 23.87
+            },
+            {
+              "at": 2010,
+              "lat": 45.777672,
+              "lon": 4.8504,
+              "gap": 25.8
+            },
+            {
+              "at": 2020,
+              "lat": 45.777686,
+              "lon": 4.850527,
+              "gap": 27.51
+            },
+            {
+              "at": 2030,
+              "lat": 45.777694,
+              "lon": 4.850655,
+              "gap": 28.48
+            },
+            {
+              "at": 2040,
+              "lat": 45.777702,
+              "lon": 4.850784,
+              "gap": 27.26
+            },
+            {
+              "at": 2050,
+              "lat": 45.777709,
+              "lon": 4.850912,
+              "gap": 25.86
+            },
+            {
+              "at": 2060,
+              "lat": 45.777717,
+              "lon": 4.851041,
+              "gap": 23.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "city": "lyon",
+      "id": "a8322810",
+      "name": "Place Bellecour",
+      "flag": "missing-packed-attachment",
+      "center": [
+        45.7676905,
+        4.8353706
+      ],
+      "target": [
+        45.757672,
+        4.831809
+      ],
+      "orsMeters": 1434.7,
+      "samples": 145,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          45.767884,
+          4.835336
+        ],
+        "gapMeters": 0.55,
+        "nearestRawNodeIds": [
+          12073236555,
+          12073236556
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 1434.5800560523994,
+        "point": [
+          45.757656,
+          4.831757
+        ],
+        "gapMeters": 0.03,
+        "nearestRawNodeIds": [
+          1468595397,
+          11833519819
+        ],
+        "missing": false
+      },
+      "requests": 4,
+      "bytes": 136492,
+      "missingSpans": []
+    },
+    {
+      "city": "lyon",
+      "id": "a987081330",
+      "name": "Musée des Beaux-Arts de Lyon",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        45.7676905,
+        4.8353706
+      ],
+      "target": [
+        45.766681,
+        4.833669
+      ],
+      "orsMeters": 325.9,
+      "samples": 34,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          45.767884,
+          4.835336
+        ],
+        "gapMeters": 0.55,
+        "nearestRawNodeIds": [
+          12073236555,
+          12073236556
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 325.9601723112266,
+        "point": [
+          45.766681,
+          4.833666
+        ],
+        "gapMeters": 0.03,
+        "nearestRawNodeIds": [
+          1285157688,
+          8942547771
+        ],
+        "missing": false
+      },
+      "requests": 0,
+      "bytes": 0,
+      "missingSpans": []
+    },
+    {
+      "city": "grenoble",
+      "id": "a55998952",
+      "name": "Jardin des Plantes Joséphine Baker",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        45.18663,
+        5.73631
+      ],
+      "target": [
+        45.187824,
+        5.735577
+      ],
+      "orsMeters": 159.7,
+      "samples": 17,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          45.186658,
+          5.736324
+        ],
+        "gapMeters": 0,
+        "nearestRawNodeIds": [
+          3292803745,
+          9935912580
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 159.71961319201952,
+        "point": [
+          45.187842,
+          5.735602
+        ],
+        "gapMeters": 0.04,
+        "nearestRawNodeIds": [
+          565771226,
+          565771245
+        ],
+        "missing": false
+      },
+      "requests": 19,
+      "bytes": 1078799,
+      "missingSpans": []
+    },
+    {
+      "city": "besayes",
+      "id": "n13042163871",
+      "name": "Mont Peroux",
+      "flag": "cw5-unreachable-or-over-24km",
+      "center": [
+        44.9652,
+        5.07783
+      ],
+      "target": [
+        44.997105,
+        5.080846
+      ],
+      "orsMeters": 4508.8,
+      "samples": 452,
+      "missingSamples": 0,
+      "missingPercent": 0,
+      "gaps": [],
+      "first": {
+        "at": 0,
+        "point": [
+          44.965183,
+          5.077854
+        ],
+        "gapMeters": 0.01,
+        "nearestRawNodeIds": [
+          473750336,
+          9741958002
+        ],
+        "missing": false
+      },
+      "last": {
+        "at": 4508.607526986015,
+        "point": [
+          44.997315,
+          5.081081
+        ],
+        "gapMeters": 0,
+        "nearestRawNodeIds": [
+          4162779650,
+          4162779856
+        ],
+        "missing": false
+      },
+      "requests": 35,
+      "bytes": 435367,
+      "missingSpans": []
+    }
+  ]
+}
