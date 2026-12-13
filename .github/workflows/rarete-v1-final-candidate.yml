@@ -1,0 +1,106 @@
+name: CIMES rarity V1 final release candidate (not live)
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - .github/workflows/rarete-v1-final-candidate.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-v1-final-candidate
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi/rarete
+          persist-credentials: false
+      - name: Require completed national audit, not a green pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run watch 49163645632 --repo "${{ github.repository }}" --interval 60 --exit-status
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarete-Aplusplus-comparaison-not-live
+          run-id: 49163087217
+          github-token: ${{ github.token }}
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-wikidata-national-audit-not-live
+          run-id: 49163645632
+          github-token: ${{ github.token }}
+          path: /tmp/wd-national
+      - name: Freeze V1 candidate only after evidence and inventory gates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rarete-final
+          python - <<'PY'
+          import collections, hashlib, json, pathlib
+          c=pathlib.Path('/tmp/candidate')
+          w=pathlib.Path('/tmp/wd-national')
+          out=pathlib.Path('/tmp/rarete-final')
+          def read(p):return json.loads(p.read_text())
+          def digest(o):return hashlib.sha256(json.dumps(o,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          def write(p,o):p.write_text(json.dumps(o,ensure_ascii=False,separators=(',',':'))+'\n')
+          levels=['classique','remarquable','exceptionnelle']
+          base=read(pathlib.Path('enrichi/rarete/rarete-par-lieu-corrigee.json'))
+          candidate=read(c/'rarity-candidate-reviewed-not-live.json')
+          cm=read(c/'rarity-candidate-reviewed-manifest.json')
+          audit=read(w/'report.json')
+          affected=read(w/'wikidata-affected-places.json')
+          unknown=read(w/'wikidata-unknown-places.json')
+          cache=read(w/'wikidata-type-cache.json')
+          assert digest(base)=='a791d77f1e0999fad00aa5ffd632ef030ca6880b457f1b5940d42c38fbf1702a'
+          assert len(base)==len(candidate)==181741 and set(base)==set(candidate)
+          assert digest(candidate)==cm['candidateSha256']==audit['candidateSha256']=='0988367b065072ee8f50bab177e0279226aa259c883888160708020d4e858713'
+          assert audit['status']=='audit-only-not-approved-not-live' and not audit['pilotOnly']
+          assert audit['complete'] and audit['unknownQIDs']==0 and not unknown
+          assert audit['qidsResponded']==audit['qidsPlanned']==len(cache['items'])
+          assert audit['noQIDWithSitelinks']==0 and not read(w/'wikidata-no-qid-positive-sitelinks.json')
+          assert len(affected)==audit['affectedPlaces']==len({r['id'] for r in affected})
+          assert dict(collections.Counter(candidate.values()))==audit['candidateCounts']
+          assert not any(r['mixedP31Review'] for r in affected), 'Mixed physical/event classification needs manual review'
+          final=dict(candidate);score_only=dict(candidate)
+          for row in affected:
+              ident=row['id'];q=row['qid'];e=cache['items'][q]
+              assert e['state']=='matched' and e['matches'] and row['roots']
+              assert final[ident]==row['candidateBefore']
+              assert row['scoreAfter']<=row['scoreBefore']
+              assert 0<=levels.index(row['strictSummitAfter'])<=levels.index(row['scoreOnlyAfter'])<=levels.index(final[ident])
+              score_only[ident]=row['scoreOnlyAfter']
+              # Wrong entity is neither sitelink evidence nor summit-floor evidence.
+              final[ident]=row['strictSummitAfter']
+          assert dict(collections.Counter(score_only.values()))==audit['scoreOnlyCounts']
+          counts=dict(collections.Counter(final.values()))
+          assert counts==audit['strictSummitCounts'] and set(final)==set(base)
+          assert final['n2347699195']=='classique'
+          grenoble=read(w/'grenoble-exceptionals.json')
+          assert len(grenoble)==6 and all(final[r['id']]=='exceptionnelle' for r in grenoble)
+          witnesses=read(c/'report.json')['historical_witness_checks']
+          lost=[name for name,row in witnesses.items() if not any(final[m['id']]==row['expected'] for m in row['matches'])]
+          assert not lost, 'Historical witness change requires review: '+str(lost)
+          transitions=dict(collections.Counter(candidate[k]+'->'+final[k] for k in final if candidate[k]!=final[k]))
+          changes=[{**r,'final':final[r['id']]} for r in affected if candidate[r['id']]!=final[r['id']]]
+          report={'status':'frozen-v1-candidate-not-live','version':'V1','rules':{'remarkableThreshold':2,'exceptionalThreshold':4.25,'localQuota':None,'summitFloor':'valid physical entity or independent prominence >=150m; no absolute altitude floor','memorialBase':'1 for >=3 valid sitelinks, otherwise original base','invalidWikidata':'P31/P279 person/event/battle/disaster evidence excluded, including invalid summit floor','earnedCards':'immutable; do not migrate earned rarity'},'baselineSha256':digest(base),'inputCandidateSha256':digest(candidate),'finalSha256':digest(final),'total':len(final),'counts':counts,'percentages':{k:round(v*100/len(final),4) for k,v in counts.items()},'affectedPlaces':len(affected),'candidateTransitions':transitions,'baselineTransitions':dict(collections.Counter(base[k]+'->'+final[k] for k in final if base[k]!=final[k])),'grenoble':grenoble,'concorde':audit['concorde'],'publication':'not performed; review impact and earned-card compatibility before release'}
+          write(out/'rarity-v1-candidate.json',final)
+          write(out/'rarity-v1-manifest.json',report)
+          write(out/'rarity-v1-wikidata-changes.json',changes)
+          print('CIMES_RARITY_V1_CLOSURE',json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-rarity-V1-final-candidate-not-live
+          path: /tmp/rarete-final/
+          retention-days: 90
+          if-no-files-found: warn
