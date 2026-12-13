@@ -23,8 +23,10 @@ def region_plan(plan):
     return regions
 def verify(s3,bucket,key,digest,size):
     response=s3.get_object(Bucket=bucket,Key=key);h=hashlib.sha256();n=0
-    with response["Body"] as body:
+    body=response["Body"]
+    try:
         for chunk in body.iter_chunks(chunk_size=1024*1024):h.update(chunk);n+=len(chunk)
+    finally:body.close()
     assert n==size and h.hexdigest()==digest,"Remote regional source mismatch"
 def put(s3,bucket,key,path,digest):
     try:
