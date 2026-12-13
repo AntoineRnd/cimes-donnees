@@ -11,14 +11,17 @@ def main():
     signed=client();assert signed.head_object(Bucket=bucket,Key=key)["Metadata"]["sha256"]==a.sha
     unsigned=boto3.client("s3",endpoint_url=os.environ["R2_ENDPOINT"],region_name="auto",config=Config(signature_version=UNSIGNED,s3={"addressing_style":"path"}))
     try:
-        unsigned.head_object(Bucket=bucket,Key=key)
+        response=unsigned.get_object(Bucket=bucket,Key=key,Range="bytes=0-31")
+        response["Body"].close()
     except ClientError as e:
-        assert e.response["ResponseMetadata"]["HTTPStatusCode"] in (401,403,404), "Unexpected unsigned response"
-        print("CW5_TERRAIN_UNSIGNED_DENIED",e.response["ResponseMetadata"]["HTTPStatusCode"])
+        status=e.response["ResponseMetadata"]["HTTPStatusCode"];code=e.response.get("Error",{}).get("Code","")
+        print("CW5_TERRAIN_UNSIGNED_RESPONSE",status,code)
+        assert status in (401,403,404) or status==400 and code in ("InvalidRequest","InvalidArgument","MissingAuthenticationToken","AuthorizationHeaderMalformed"), "Unexpected unsigned response"
+        print("CW5_TERRAIN_UNSIGNED_DENIED",status)
     else:raise AssertionError("Construction cache exposed anonymously")
     for path in ("/"+key,"/cw5/"+key):
         try:
-            with urllib.request.urlopen(urllib.request.Request(a.host+path,method="HEAD"),timeout=25) as r:
+            with urllib.request.urlopen(urllib.request.Request(a.host+path,headers={"Range":"bytes=0-31"},method="GET"),timeout=25) as r:
                 raise AssertionError("Worker accepted non-public prefix: "+str(r.status))
         except urllib.error.HTTPError as e:
             assert e.code in (400,401,403,404,405), "Unexpected worker response"
