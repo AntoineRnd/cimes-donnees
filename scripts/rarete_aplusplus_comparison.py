@@ -67,7 +67,7 @@ def summarize(items,maps,source):
         out[label]={"counts":c,"percent":[round(v*100/len(items),2) if items else 0 for v in c],"summit_counts":summits}
     return out
 def main():
-    a=argparse.ArgumentParser();a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a.add_argument("--out",type=pathlib.Path,required=True);a=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("--source",type=pathlib.Path,default=pathlib.Path("enrichi"));a.add_argument("--out",type=pathlib.Path,required=True);a.add_argument("--territory-delivery",type=pathlib.Path,required=True);a=a.parse_args()
     a.out.mkdir(parents=True,exist_ok=True)
     source,versions,_,conflicts=load(a.source);assert not conflicts
     base=json.loads((a.source/"rarete/rarete-par-lieu-corrigee.json").read_text())
@@ -95,13 +95,18 @@ def main():
     # Exact original raw score is not present in the saved mapping.
     # Produce a clearly labeled evidence-ranked shortlist, not a false score.
     nantes=sites["Nantes"]["center"]
-    pool=[k for k in ids if maps["Aplus"][k]==0 and distance(source[k],nantes)<=8]
+    manifest=json.loads((a.territory_delivery/"manifest.json").read_text())
+    assert manifest["rarity_sha256"]==APLUS and manifest["catalogue_versions"]==versions
+    shard=json.loads((a.territory_delivery/"territories/44.json").read_text())
+    assert digest(shard)==manifest["territory_shards"]["44"]["sha256"] and shard["release"]==manifest["release"]
+    pool=shard["territories"]["44109"]["ids"][0]
+    assert len(pool)==267 and len(set(pool))==267 and all(maps["Aplus"][k]==0 for k in pool)
     def rank(k):
         p=source[k];return (-(p.get("mh") or 0),-(p.get("sl") or 0),-bool(p.get("wd")),distance(p,nantes),k)
     rows=[{"id":k,"name":source[k]["n"],"category":source[k].get("c"),"mh":source[k].get("mh",0),"sl":source[k].get("sl",0),"wd":source[k].get("wd"),"distance_km":round(distance(source[k],nantes),3),"status":"manual-review-required"} for k in sorted(pool,key=rank)[:30]]
-    write(a.out/"nantes-evidence-shortlist-8km.json",rows)
+    write(a.out/"nantes-evidence-shortlist-commune.json",rows)
     witnesses=[{"id":k,"name":source[k]["n"],"rarities":{label:L[m[k]] for label,m in maps.items()}} for k in ids if source[k]["n"] in WIT]
-    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"limitations":["No forced quota, no municipality cap","Historical mapping replay, not reconstructed raw score","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Summit sensitivity WD or elevation >=2000m or prominence >=150m; thresholds exploratory, missing values not evidence","Distances as the crow flies, not CW5 certified","Nantes shortlist is evidence-ranked within 8km, not exact original-score ranking nor commune-only manual audit","No acquired rarity migration and no publication"]}
+    report={"status":"simulation-not-live","baseline_sha":BASE,"aplus_sha":APLUS,"national":national,"areas":areas,"witnesses":witnesses,"nantes_shortlist":rows,"limitations":["No forced quota, no municipality cap","Historical mapping replay, not reconstructed raw score","Intermediate strict evidence with MH2 plus >=2 languages; indicative, no calibrated target","Summit sensitivity WD or elevation >=2000m or prominence >=150m; thresholds exploratory, missing values not evidence","Distances as the crow flies, not CW5 certified","Nantes shortlist is evidence-ranked within the administrative commune, not exact original-score ranking or completed manual audit","No acquired rarity migration and no publication"]}
     write(a.out/"report.json",report)
     for row in rows:print("APLUSPLUS_NANTES_REVIEW",json.dumps(row,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
