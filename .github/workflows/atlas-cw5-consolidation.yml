@@ -1,4 +1,4 @@
-name: CW5 lot 28 comparison 1 versus 3 approaches
+name: CW5 lot 29 connected approaches and round-trip regression
 on:
   push:
     branches: [essai-cw5-exclusions-osm]
@@ -6,6 +6,7 @@ on:
       - 'scripts/atlas_walk_cw5_consolidation.py'
       - 'scripts/atlas_walk_partition.py'
       - 'scripts/atlas_walk_cw5_witness.py'
+      - 'scripts/atlas_walk_cw5_discovery_audit.py'
       - 'scripts/cw5-witness-reader-replay.cjs'
       - 'scripts/fixtures/cw5-lot27/**'
       - 'scripts/cw5-kerb-reference-probes.json'
@@ -185,16 +186,17 @@ jobs:
           files=list(pathlib.Path("/tmp/cw5-exclusions").glob("*/reader-replay.json"))
           reports=[json.loads(f.read_text()) for f in files]
           rows=[r for c in reports for r in c["rows"]]
-          result={"cities":len(reports),"rows":len(rows),"comparable":sum(c["comparable"] for c in reports),"one":sum(c["coherentOne"] for c in reports),"three":sum(c["coherentThree"] for c in reports),"shorter":sum((r["savedMeters"] or 0)>0 for r in rows),"newlyFeasible":sum(not r["one"]["qualified"] and r["three"]["qualified"] for r in rows),"notCertified":True}
-          print("CW5_LOT28_SUMMARY",json.dumps(result))
+          result={"cities":len(reports),"rows":len(rows),"comparable":sum(c["comparable"] for c in reports),"one":sum(c["coherentOne"] for c in reports),"three":sum(c["coherentThree"] for c in reports),"shorter":sum((r["savedRoundTripMeters"] or 0)>0 for r in rows),"newlyFeasible":sum(not r["one"]["qualified"] and r["three"]["qualified"] for r in rows),"notCertified":True}
+          print("CW5_LOT29_SUMMARY",json.dumps(result))
           pathlib.Path("/tmp/cw5-exclusions/comparison-summary.json").write_text(json.dumps(result,indent=2))
           assert len(reports)==6 and len(rows)==36 and result["comparable"]==35
+          assert result["three"]>=32, "CW5 reference regression gate: 32/35 required"
           PY
           test "$failed" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: CW5-lot28-approaches-reference-comparison-not-certified
+          name: CW5-lot29-connected-roundtrip-not-certified
           path: /tmp/cw5-exclusions/
           retention-days: 7
           if-no-files-found: warn
