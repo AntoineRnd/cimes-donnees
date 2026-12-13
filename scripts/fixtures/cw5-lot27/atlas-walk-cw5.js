@@ -264,11 +264,12 @@ function httpReader(base,fetcher=fetch){
   }finally{clearTimeout(timer);}
  };
 }
-async function createReader(read,expectedRoot,live,localQualification=false){
+async function createReader(read,expectedRoot,live,localQualification=false,expectedCatalogueCommit=null){
  if(typeof read!=="function"||!SHA.test(expectedRoot))throw Error("Invalid CW5 source");
  const bytes=await read("index.json");
  if(!(bytes instanceof Uint8Array)||bytes.length>1000000||await digest(bytes)!==expectedRoot)throw Error("CW5 index integrity");
  const index=parse(bytes);
+ if(localQualification&&(!/^[a-f0-9]{40}$/.test(expectedCatalogueCommit??"")||index.catalogue_commit!==expectedCatalogueCommit))throw Error("CW5 catalogue version mismatch");
  if(index.schema!==5||index.status!==(localQualification?"local-qualification-not-live":live?"certified-live":"staged-not-live")||(live&&index.certificate_12km!==true)||index.missing_inventory_count!==0||!SHA.test(index.source_sha256)||!SHA.test(index.boundary_sha256)||!Array.isArray(index.empty)||!index.packs||Array.isArray(index.packs)||(localQualification?(!int(Object.keys(index.packs).length,1,100)||!["discovery-witness-v1-experimental","discovery-witness-v2-experimental"].includes(index.attachment_policy)||index.empty.length!==0):Object.keys(index.packs).length!==1594))throw Error("Invalid staged CW5 index");
  // A missing owner is never inferred empty. Only the explicit list in a
  // hash-pinned, source-qualified index can be skipped (legacy indexes use []).
@@ -386,7 +387,7 @@ async function createReader(read,expectedRoot,live,localQualification=false){
       const arrival=Math.max(...originMaps.map(d=>anchor.end.reduce((m,[v,c])=>Math.min(m,(d.get(v)??Infinity)+c),Infinity)));
       const back=snap.end?.length?pessimisticCosts(graph,adj,anchor,[snap],limit)[0]:Infinity;
       if(!Number.isFinite(arrival)||!Number.isFinite(back)||arrival>limit||back>limit)continue;
-      if(!best||arrival<best.arrival||arrival===best.arrival&&back<best.back)best={anchor,arrival,back,i};
+      if(!best||arrival+back<best.arrival+best.back||arrival+back===best.arrival+best.back&&arrival<best.arrival)best={anchor,arrival,back,i};
      }
     }
     if(best){verified.set(p.id,Math.ceil(best.arrival));chosenWitnesses.set(p.id,best.anchor);}
@@ -509,5 +510,5 @@ async function progressiveScopes(runWindow,center,limit,places,options){
  const failure=blocked.size&&!plans.length?(stages.find(s=>s.reason)?.reason||"verification"):null;
  return {reason:failure,radius:stages.length?Math.max(...stages.map(s=>s.radius)):null,entries:failure?null:[...verified],plans,stages,unresolvedThemes:[...blocked],departureCandidates:last?.departureCandidates||[],departure:confirmedDeparture,departureOffset:confirmedOffset,departureMode};
 }
-root.CimesAtlasCW5={progressiveScopes,create:(read,sha)=>createReader(read,sha,false),createLive:(read,sha)=>createReader(read,sha,true),createLocalQualification:(read,sha)=>createReader(read,sha,false,true),httpReader,area,owner,distance,campAnchors,campAttachmentDecision,automaticAlbumDeparture,rankManualDepartures,verifiedForOrigins,pessimisticCosts,validateDeparture,departureCandidates};
+root.CimesAtlasCW5={progressiveScopes,create:(read,sha)=>createReader(read,sha,false),createLive:(read,sha)=>createReader(read,sha,true),createLocalQualification:(read,sha,catalogueCommit)=>createReader(read,sha,false,true,catalogueCommit),httpReader,area,owner,distance,campAnchors,campAttachmentDecision,automaticAlbumDeparture,rankManualDepartures,verifiedForOrigins,pessimisticCosts,validateDeparture,departureCandidates};
 })(typeof self==="object"?self:globalThis);
