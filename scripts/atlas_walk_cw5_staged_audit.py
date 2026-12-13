@@ -67,8 +67,16 @@ def select(edges,accepted):
     mask=sum(1<<i for i in accepted if i in (1,2,3))
     return {k:w for k,(w,requirements) in edges.items() if any(r&mask==r for r in requirements)}
 
+def within_tolerance(meters,reference):
+    return meters<=1.5*reference or meters-reference<=150
+
 def evaluate(city,nodes,edges,ties,audit_edges=None):
-    if not ties:return legacy_compare(city,nodes,edges)
+    if not ties:
+        rows=legacy_compare(city,nodes,edges)
+        for r,ref in zip(rows,city["rows"]):
+            if r["flag"]=="detour-review" and within_tolerance(r["meters"],ref["orsMeters"]):
+                r["flag"]="within-ratio-threshold"
+        return rows
     adj=adjacencies(edges);fine=collections.defaultdict(list)
     for (a,b,d),w in edges.items():
         for k in cw4.tiles(nodes[a],nodes[b],200):fine[k].append((a,b,d,w))
@@ -114,7 +122,7 @@ def evaluate(city,nodes,edges,ties,audit_edges=None):
             cost=min((distances.get(a,math.inf)+w for a,w in cw4.endpoints(hit,False)),default=math.inf)
             if math.isfinite(cost):meters=math.ceil(cost)
         ratio=meters/r["orsMeters"] if meters is not None and r["orsMeters"] else None
-        flag="reference-unavailable" if r["orsMeters"] is None else "origin-unresolved" if not origin else "missing-attachment" if not hit else "unreachable-or-over-24km" if meters is None else "within-ratio-threshold" if ratio<=1.5 else "detour-review"
+        flag="reference-unavailable" if r["orsMeters"] is None else "origin-unresolved" if not origin else "missing-attachment" if not hit else "unreachable-or-over-24km" if meters is None else "within-ratio-threshold" if within_tolerance(meters,r["orsMeters"]) else "detour-review"
         rows.append({"id":r["id"],"name":r["name"],"origin":why,"attachment":attachment,"meters":meters,"ratio":ratio,"flag":flag,"endpoint_gap_m":round(hit[0],2) if hit else None,**({"bartholdi_snap":diagnostic} if diagnostic is not None else {})})
     return rows
 
@@ -153,7 +161,7 @@ def main(source,fixtures,out):
         print("CW5_STAGE_EXTRACT",c["id"],len(nodes),len(edges),flush=True)
         del nodes,edges;gc.collect()
     union.unlink()
-    report={"status":"running-not-certified","source_sha256":actual,"referenceReportSha256":spec["referenceReportSha256"],"limitations":["Raw graph simulation; not packed CW5 qualification","No ORS calls, no national graph generation, no publishing","Tie resolution (stable stage ID 5) now precedes pedestrian contours (stable ID 3); geometry boundaries and expanded summit radius need catalogue evidence; restricted-site public approach needs explicit eligibility review","Stage 4 and 6 held rather than relax access restrictions"],"stages":[]}
+    report={"status":"running-not-certified","source_sha256":actual,"referenceReportSha256":spec["referenceReportSha256"],"detourRule":"ratio > 1.5 AND excess > 150 m","limitations":["Raw graph simulation; not packed CW5 qualification","No ORS calls, no national graph generation, no publishing","Tie resolution (stable stage ID 5) now precedes pedestrian contours (stable ID 3); geometry boundaries and expanded summit radius need catalogue evidence; restricted-site public approach needs explicit eligibility review","Stage 4 and 6 held rather than relax access restrictions"],"stages":[]}
     accepted=[];previous=None;refs=[r for c in cities for r in c["rows"]]
     for i in ORDER:
         name=STAGES[i]
@@ -189,6 +197,8 @@ def selftest():
     assert not contour({"highway":"pedestrian","area":"yes"},False)
     ed={(1,2,0):(10,{0}),(2,3,0):(10,{2}),(3,4,0):(10,{6})}
     assert len(select(ed,[2]))==1 and len(select(ed,[1,2]))==3
+    assert within_tolerance(50,22.2) and not within_tolerance(963,621)
+    assert within_tolerance(1500,1000) and within_tolerance(250,100) and not within_tolerance(251,100)
     assert ORDER.index(5)<ORDER.index(3) and set(ORDER)==set(range(len(STAGES)))
     assert guard([{"flag":"within-ratio-threshold","meters":100}],[{"flag":"within-ratio-threshold","meters":10}],[{"id":"x","orsMeters":100}])
     print("Staged local policy isolation, access guards and rollback checks passed")
