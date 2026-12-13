@@ -1,0 +1,51 @@
+name: CIMES 5m - stage delivery and compare accessible hexagons
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths: ['scripts/rarete_5m_migration.py','.github/workflows/rarete-5m-migration.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rarete-5m-migration
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cf294cf473b7e386016ee58869ef40cc75d5da4
+          path: old-geo
+          sparse-checkout: |
+            enrichi/atlas-communes
+            enrichi/atlas-arrondissements
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aplus-territory-5m-comparison-not-live
+          run-id: 49095684930
+          github-token: ${{ github.token }}
+          path: /tmp/boundary
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aplus-delivery-review-not-live
+          run-id: 49095135026
+          github-token: ${{ github.token }}
+          path: /tmp/delivery
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'ijson>=3,<4'
+      - run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 240 -o /tmp/communes-5m.gz https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2026/geojson/communes-5m.geojson.gz
+          echo '0a315fa7707bd66c779e703a2de2d5ab88e53303df02e1aabde5071f7230a362  /tmp/communes-5m.gz' | sha256sum -c
+      - run: python3 scripts/rarete_5m_migration.py --geometry /tmp/communes-5m.gz --old-geo old-geo/enrichi --boundary /tmp/boundary --delivery /tmp/delivery --out /tmp/rarete-5m-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aplus-5m-delivery-and-access-benchmark-not-live
+          path: /tmp/rarete-5m-migration
+          retention-days: 14
