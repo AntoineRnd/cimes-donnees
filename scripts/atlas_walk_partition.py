@@ -94,6 +94,20 @@ def resolved_place_hit(pos,local,nodes,adj):
         return None,"unresolved-tie"
     return hit,"equivalent-tie" if ties else "direct"
 
+def consolidated_raw(source,box):
+    """Reuse the exact lot 25 selected graph, never a second tag filter.
+    Only retained edge endpoints participate in the compressor."""
+    from atlas_walk_cw5_staged_audit import scan,select
+    from atlas_walk_cw5_endpoint_audit import ACCEPTED
+    south,west,north,east=box
+    nodes,staged=scan(source,[west,south,east,north])
+    edges=select(staged,ACCEPTED)
+    del staged
+    used={v for a,b,d in edges for v in (a,b)}
+    nodes={a:p for a,p in nodes.items() if a in used}
+    assert len(edges)>=100 and all(a in nodes and b in nodes for a,b,d in edges)
+    return nodes,edges
+
 def selftest():
     graph.selftest()
     for c in [(48.8566,2.3522),(47.996,-4.102),(48.2713,1.6256)]:
@@ -125,7 +139,7 @@ def selftest():
     ed[1,3,1]=12
     assert resolved_place_hit((45,5),rows,ns,adjacencies(ed))==(None,"unresolved-tie")
     print("Non-overlap: unique segment ownership, global border anchors, direction, disconnected paths and CW5 roundtrip OK")
-def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None):
+def build(source,output,city,keys_override=None,source_scope="regional benchmark; regional border coverage not certified",source_sha256=None,consolidated=False):
     if keys_override is None:
         _,center=BENCHMARKS[city]
         keys=request_keys(center,RADIUS+150)
@@ -141,17 +155,21 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
     with tempfile.TemporaryDirectory(prefix="cimes-cw5-") as tmp:
         work=pathlib.Path(tmp);cut=work/"extract.pbf"
         subprocess.run(["osmium","extract","-b",f"{box[1]-.02},{box[0]-.02},{box[3]+.02},{box[2]+.02}","-s","complete_ways",str(source),"-o",str(cut),"--overwrite"],check=True)
-        graph.build(cut,work/"raw",box,"cw5-"+city);cut.unlink()
-        index=json.loads((work/"raw/index.json").read_text())
-        nodes={};edges={}
-        for t in index["tiles"]:
-            file=work/"raw"/index["version"]/(t+".json")
-            for a,b,y,x,z,u,d in json.loads(file.read_text())["edges"]:
-                p,q=(y,x),(z,u)
-                assert nodes.setdefault(a,p)==p and nodes.setdefault(b,q)==q
-                if a>b:a,b=b,a;d=-d
-                edges[a,b,d]=metres(p,q)
-            file.unlink()
+        if consolidated:
+            nodes,edges=consolidated_raw(cut,box)
+            cut.unlink()
+        else:
+            graph.build(cut,work/"raw",box,"cw5-"+city);cut.unlink()
+            index=json.loads((work/"raw/index.json").read_text())
+            nodes={};edges={}
+            for t in index["tiles"]:
+                file=work/"raw"/index["version"]/(t+".json")
+                for a,b,y,x,z,u,d in json.loads(file.read_text())["edges"]:
+                    p,q=(y,x),(z,u)
+                    assert nodes.setdefault(a,p)==p and nodes.setdefault(b,q)==q
+                    if a>b:a,b=b,a;d=-d
+                    edges[a,b,d]=metres(p,q)
+                file.unlink()
         print("Unique raw graph:",len(nodes),"nodes",len(edges),"edges",flush=True)
         packed,raw,owner,inner=partition(nodes,edges)
         # One owner per catalogue place. Temporary raw halo enables cross-border snaps.
@@ -216,6 +234,8 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 "headers_bytes":headers,"links":links_count,"snap_rows_requested":snap_count,
                 "unattached_places":unknown,"place_attachment_reasons":dict(place_reasons),"raw_segments_stored":sum(len(raw.get(k,())) for k in keys),
                 "source_scope":source_scope,"source_sha256":source_sha256,
+                "graph_policy":"lot25-selected-experimental" if consolidated else "legacy",
+                "attachment_policy":"legacy-point-snap; discovery-zone consolidation pending",
                 "status":"qualification-only; not live client compatible"}
         (output/"report.json").write_text(json.dumps(report,indent=2))
         (output/"manifest.json").write_text(json.dumps({"schema":5,"report":report,"packs":manifests},separators=(",",":")))
@@ -225,8 +245,9 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--selftest",action="store_true");p.add_argument("--city",choices=sorted(BENCHMARKS))
     p.add_argument("--source",type=pathlib.Path);p.add_argument("--out",type=pathlib.Path)
+    p.add_argument("--consolidated-graph",action="store_true",help="Experimental topology only; not production qualification")
     a=p.parse_args()
     if a.selftest:selftest();return
     if not a.city or not a.source or not a.out:p.error("city, source, out required")
-    build(a.source,a.out,a.city)
+    build(a.source,a.out,a.city,consolidated=a.consolidated_graph)
 if __name__=="__main__":main()
