@@ -1,4 +1,4 @@
-name: CW5 consolidation local discovery witness gate
+name: CW5 lot 28 comparison 1 versus 3 approaches
 on:
   push:
     branches: [essai-cw5-exclusions-osm]
@@ -168,16 +168,33 @@ jobs:
             data/*/lieux/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Build and authenticate real local CW5 witness packs
+      - name: Build and replay the six frozen local reference sets
         run: |
-          python scripts/atlas_walk_cw5_consolidation.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-kerb-reference-probes.json --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5-exclusions/packs --discovery
-      - name: Replay local packs with exact pinned app reader
-        run: |
-          node --max-old-space-size=4096 scripts/cw5-witness-reader-replay.cjs /tmp/cw5-exclusions/packs "$GITHUB_WORKSPACE/catalogue-pinned" scripts/cw5-kerb-reference-probes.json
+          failed=0
+          for city in voves quimper besayes grenoble lyon paris; do
+            folder="/tmp/cw5-exclusions/$city"
+            mkdir -p "$folder"
+            if python scripts/atlas_walk_cw5_consolidation.py --source "/tmp/cw5-source/$OSM_SNAPSHOT" --fixtures scripts/cw5-kerb-reference-probes.json --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out "$folder" --discovery --compare --city "$city"; then
+              node --max-old-space-size=4096 scripts/cw5-witness-reader-replay.cjs "$folder" "$GITHUB_WORKSPACE/catalogue-pinned" scripts/cw5-kerb-reference-probes.json "$city" || failed=1
+            else
+              failed=1
+            fi
+          done
+          python - <<'PY'
+          import json,pathlib
+          files=list(pathlib.Path("/tmp/cw5-exclusions").glob("*/reader-replay.json"))
+          reports=[json.loads(f.read_text()) for f in files]
+          rows=[r for c in reports for r in c["rows"]]
+          result={"cities":len(reports),"rows":len(rows),"comparable":sum(c["comparable"] for c in reports),"one":sum(c["coherentOne"] for c in reports),"three":sum(c["coherentThree"] for c in reports),"shorter":sum((r["savedMeters"] or 0)>0 for r in rows),"newlyFeasible":sum(not r["one"]["qualified"] and r["three"]["qualified"] for r in rows),"notCertified":True}
+          print("CW5_LOT28_SUMMARY",json.dumps(result))
+          pathlib.Path("/tmp/cw5-exclusions/comparison-summary.json").write_text(json.dumps(result,indent=2))
+          assert len(reports)==6 and len(rows)==36 and result["comparable"]==35
+          PY
+          test "$failed" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: CW5-consolidation-voves-witness-not-certified
+          name: CW5-lot28-approaches-reference-comparison-not-certified
           path: /tmp/cw5-exclusions/
           retention-days: 7
           if-no-files-found: warn
