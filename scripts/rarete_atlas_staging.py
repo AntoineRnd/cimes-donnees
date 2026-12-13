@@ -243,6 +243,42 @@ def main():
                     candidates.setdefault(q["id"],{"id":q["id"],"name":q.get("n"),"distance_m":round(d*1000),"reason":"same-name-kind-nearby"})
         row["candidates"]=sorted(candidates.values(),key=lambda x:(x["distance_m"],x["id"]))
     write(a.out/"live-missing-review.json",removed)
+    # Produce a versioned, bounded, read-only delivery candidate.
+    # No aliases are activated: even a unique match is only a review suggestion.
+    package=a.out/"delivery-candidate";package.mkdir(exist_ok=True)
+    retained={r["id"]:{"place":live[r["id"]],"status":"legacy-review","candidates":r["candidates"]} for r in removed}
+    assert set(retained)==set(live)-set(source)
+    assert set(retained).isdisjoint(source)
+    assert set(live)<=set(source)|set(retained)
+    write(package/"legacy-retention.json",retained)
+    geometry_digest=digest({code:{"name":c["name"],"ids":c["ids"]} for code,c in index.items()})
+    release=digest({"rarity":sha,"catalogue_versions":versions,"territories":geometry_digest,"legacy":digest(retained)})
+    territory_dir=package/"territories";territory_dir.mkdir(exist_ok=True)
+    # Store only one territory per entry; bucket by first two code characters.
+    # Version fields are identical in all shards, so mixed snapshots fail closed.
+    buckets=collections.defaultdict(dict)
+    for code,c in sorted(index.items()):
+        buckets[code[:2]][code]={"ids":c["ids"],"counts":c["counts"]}
+    shard_meta={}
+    for prefix,items in sorted(buckets.items()):
+        payload={"schema":1,"release":release,"rarity_sha256":sha,"territories":items}
+        write(territory_dir/(prefix+".json"),payload)
+        shard_meta[prefix]={"territories":len(items),"sha256":digest(payload),"bytes":(territory_dir/(prefix+".json")).stat().st_size}
+    # Re-read delivery shards and prove exact parity, not merely total counts.
+    seen_ids=set();seen_codes=set()
+    for prefix,meta in shard_meta.items():
+        data=json.loads((territory_dir/(prefix+".json")).read_text())
+        assert digest(data)==meta["sha256"] and data["release"]==release
+        for code,c in data["territories"].items():
+            assert code not in seen_codes and c["ids"]==index[code]["ids"]
+            seen_codes.add(code)
+            assert c["counts"]==list(map(len,c["ids"]))
+            for tier,ids in enumerate(c["ids"]):
+                for ident in ids:
+                    assert ident not in seen_ids and mapping[ident]==L[tier]
+                    seen_ids.add(ident)
+    assert seen_ids==assigned and seen_codes==set(index)
+    write(package/"manifest.json",{"schema":1,"status":"staging-not-live","release":release,"rarity_sha256":sha,"catalogue_versions":versions,"geometry_index_sha256":geometry_digest,"legacy_sha256":digest(retained),"legacy_count":len(retained),"unresolved_count":len(unresolved),"territory_shards":shard_meta,"rarities":list(L),"activation_allowed":False,"blockers":["legacy identity review","duplicate review","live catalogue and rarity version alignment","territorial boundary review"]})
     witnesses={code:{"name":index[code]["name"],"counts":index[code]["counts"]} for code in ("38516","38185","75001","69123","29232","33009","28422","26049") if code in index}
     report={"status":"staging-not-live","rarity_sha256":sha,"rarity_counts":dict(collections.Counter(mapping.values())),"duplicate_pairs":len(duplicates),"duplicate_rarity_disagreement":sum(x["rarity_a"]!=x["rarity_b"] for x in duplicates),"oversize_qid_groups":len(oversize),"promotions_by_evidence":dict(collections.Counter(p["evidence"] for p in promotions)),"classified_mh_by_category":dict(collections.Counter(p["category"] for p in promotions if p["evidence"]=="monument-historique-classe")),"territories":len(index),"assigned":len(assigned),"excluded":len(excluded),"unresolved":len(unresolved),"territory_witnesses":witnesses,"catalogue_comparison":{"enriched":len(source),"live":len(live),"only_enriched":len(set(source)-set(live)),"only_live":len(set(live)-set(source)),"changed":len(changed),"same_id_conflicts_enriched":len(conflicts),"same_id_conflicts_live":len(live_conflicts)},"limitations":["Potential duplicates are reviewed, never automatically merged. No local rarity quotas.","Territorial polygons are the existing simplified administrative contours; ambiguous points are not counted.","Catalogue inventory is not pedestrian access certification; explicit private/no excluded.","Enriched and live catalogue reconciliation is required before publication. No app or live data change."]}
     report["geometry_audit"]={"initial_unresolved":initial_unresolved,"recovered_by_global_index":len(recovered),"remaining":len(unresolved),"assigned_global_mismatches_before_correction":len(mismatch),"assigned_global_mismatches_after_correction":0,"mismatch_resolutions":dict(collections.Counter(r["resolution"] for r in mismatch)),"reasons":dict(collections.Counter(r["reason"] for r in review)),"outside_distance_bands":dict(collections.Counter("0-100m" if r["approx_metres"]<=100 else "100-500m" if r["approx_metres"]<=500 else "500m-5km" if r["approx_metres"]<=5000 else ">5km" for r in review if r["reason"]=="outside-contours"))}
@@ -253,6 +289,7 @@ def main():
     report["catalogue_comparison"]["missing_live_candidate_counts"]=dict(collections.Counter("none" if not p["candidates"] else "one" if len(p["candidates"])==1 else "multiple" for p in removed))
     # Keep every named source ID in candidate mapping; unresolved migration
     # candidates and retired IDs never disappear from an earned player's inventory.
+    report["delivery_candidate"]={"release":release,"territory_shards":len(shard_meta),"largest_shard_bytes":max(m["bytes"] for m in shard_meta.values()),"retained_legacy_ids":len(retained),"active_aliases":0,"shard_parity":True,"activation_allowed":False}
     write(a.out/"report.json",report)
     print(json.dumps(report,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
