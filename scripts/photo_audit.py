@@ -32,6 +32,7 @@ def classify(p, file, sources, metadata):
     words=[w for w in name.split() if w not in stop and w not in generic and len(w)>2]
     exact=bool(words) and (' '+name+' ') in (' '+title+' ')
     both='commons-name' in sources and 'commons-geo' in sources
+    nearby='commons-geo' in sources
     direct='wikidata' in sources
     desc=norm(re.sub(r'<[^>]+>',' ',metadata.get('ImageDescription',{}).get('value','')))
     depiction=norm(title+' '+desc)
@@ -57,12 +58,14 @@ def classify(p, file, sources, metadata):
         if p.get('f') in ('cime','nature') and re.search(r'\b(mairie|hotel de ville|eglise|church|town hall|chapelle)\b',title):
             return 'reject'
         return 'review' if direct or (exact and both) else 'weak'
-    if exact and both:
+    if exact and nearby:
         return 'priority_review'
     if direct and exact:
         return 'priority_review'
-    if direct or exact or both:
+    if direct or 'existing' in sources or both:
         return 'review'
+    # Name alone cannot distinguish homonyms in different cities.
+    # Retain as weak candidate only; never rank ahead of localized evidence.
     return 'weak'
 def distance(p):
     return math.hypot((p['lat']-45.1885)*111.2,(p['lon']-5.7245)*78.3)
@@ -99,7 +102,7 @@ def search(p):
             artist=md.get('Artist',{}).get('value','')
             if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=150 and artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
                 file=page['title'].removeprefix('File:')
-                sources=results.get(file,[])
+                sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
                 quality=classify(p,file,sources,md)
                 out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
