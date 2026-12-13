@@ -173,6 +173,16 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 file.unlink()
         print("Unique raw graph:",len(nodes),"nodes",len(edges),"edges",flush=True)
         packed,raw,owner,inner=partition(nodes,edges)
+        network=None
+        if discovery_witness:
+            from atlas_walk_cw5_witness import ReciprocalComponents
+            compact_adj=collections.defaultdict(dict)
+            for k,links in packed.items():
+                if k not in keys:continue
+                for (a,b,d),weight in links.items():
+                    if d>=0:compact_adj[a][b]=min(compact_adj[a].get(b,math.inf),weight)
+                    if d<=0:compact_adj[b][a]=min(compact_adj[b].get(a,math.inf),weight)
+            network=ReciprocalComponents(nodes,compact_adj)
         # One owner per catalogue place. Temporary raw halo enables cross-border snaps.
         # All near-border raw endpoints are forced, even when the neighbour is partial.
         stage_catalogue(work,[s,w,n,e])
@@ -201,7 +211,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 if graph.length((y,x),(u,z))>10000:
                     unknown+=1;place_reasons["geometry-too-large"]+=1;continue
                 for f in cw4.tiles((y,x),(u,z),200):local.update(fine.get(f,()))
-                row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key,max_approaches,terrain_cache,grade)
+                row,reason=witness(p,{r[:3] for r in local},nodes,edges,owner,inner,k,key,max_approaches,terrain_cache,grade,network)
                 place_reasons[reason]+=1
                 if row is None:unknown+=1
                 else:place_rows[k].append(row)
@@ -217,7 +227,8 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
                 anchor=owner[a];cost=math.ceil(cost+inner[a])
                 attach[anchor]=min(cost,attach.get(anchor,cost))
             place_rows[k].append([p["id"],round(pos[0]*1e6),round(pos[1]*1e6),sorted(attach.items())])
-        del fine,catalogue,local_adj
+        del fine,catalogue,local_adj,network
+        if discovery_witness:del compact_adj
         masks=collections.defaultdict(set)
         for a,b,d in edges:
             p,q=nodes[a],nodes[b];steps=max(1,math.ceil(edges[a,b,d]/12))
