@@ -22,8 +22,9 @@ class TerrainCache:
         missing={}
         for p,z in zip(points,self.lookup(points)):
             if z is None:missing[key(p)]=p[:2]
-        for offset in range(0,len(missing),200):
-            batch=list(missing.values())[offset:offset+200]
+        pending=list(missing.values())
+        for offset in range(0,len(pending),200):
+            batch=pending[offset:offset+200]
             values,source=fetch(batch)
             if len(values)!=len(batch):raise ValueError("Unexpected terrain response length")
             with self.db:
@@ -31,6 +32,21 @@ class TerrainCache:
                     if isinstance(z,(int,float)) and math.isfinite(z) and z>-9999:
                         self.db.execute("INSERT OR IGNORE INTO terrain VALUES (?,?,?,?)",(self.model,*key(p),z))
         return self.lookup(points)
+    def close(self):self.db.close()
+class TerrainDemand:
+    """Collect exact witness sampling coordinates without contacting IGN."""
+    def __init__(self,path):
+        self.db=sqlite3.connect(path)
+        self.db.execute("CREATE TABLE IF NOT EXISTS demand (lat INTEGER, lon INTEGER, PRIMARY KEY(lat,lon))")
+    def lookup(self,points):
+        with self.db:self.db.executemany("INSERT OR IGNORE INTO demand VALUES (?,?)",(key(p) for p in points))
+        return [None]*len(points)
+    def batches(self,size=200):
+        cursor=self.db.execute("SELECT lat,lon FROM demand ORDER BY lat,lon")
+        while True:
+            rows=cursor.fetchmany(size)
+            if not rows:return
+            yield [[a/1e7,b/1e7] for a,b in rows]
     def close(self):self.db.close()
 def gate(statuses):
     """Fixed eligible summit ID inventory supplied before acquisition."""
@@ -52,5 +68,10 @@ def selftest():
     assert gate({str(i):"qualified" for i in range(100)})["passes"]
     assert not gate({str(i):"altitude-missing" if i==0 else "qualified" for i in range(100)})["passes"]
     assert gate({str(i):"altitude-missing" if i==0 else "qualified" for i in range(101)})["passes"]
+    with tempfile.TemporaryDirectory() as d:
+        demand=TerrainDemand(pathlib.Path(d)/"demand.sqlite")
+        assert demand.lookup([[45,5],[45,5],[46,5]])==[None,None,None]
+        assert list(demand.batches(1))==[[[45,5]],[[46,5]]]
+        demand.close()
     print("Persistent terrain cache: valid reuse, missing-only retries, model isolation, strict <1% gate OK")
 if __name__=="__main__":selftest()
