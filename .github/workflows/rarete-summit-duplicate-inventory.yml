@@ -1,0 +1,37 @@
+name: CIMES V1 summit duplicate inventory
+on:
+  push:
+    branches: [essai-raretes-territoriales]
+    paths:
+      - .github/workflows/rarete-summit-duplicate-inventory.yml
+      - scripts/rarete_summit_duplicate_inventory.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            enrichi
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-identity-isolation-not-live
+          run-id: 49167670420
+          github-token: ${{ github.token }}
+          path: /tmp/isolation
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3'
+      - run: python3 -u scripts/rarete_summit_duplicate_inventory.py --isolation /tmp/isolation --out /tmp/duplicates
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-summit-duplicate-inventory-not-live
+          path: /tmp/duplicates
+          if-no-files-found: warn
+          retention-days: 90
