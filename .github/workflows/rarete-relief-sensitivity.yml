@@ -34,8 +34,16 @@ jobs:
           run-id: 49165742374
           github-token: ${{ github.token }}
           path: /tmp/nature
-      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'rasterio>=1.4,<2'
-      - run: python3 -u scripts/rarete_relief_sensitivity.py --candidate /tmp/candidate --nature /tmp/nature --out /tmp/relief --tiles /tmp/relief-dem
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-relief-sensitivity-not-live
+          run-id: 49166387080
+          github-token: ${{ github.token }}
+          path: /tmp/previous-relief
+      - run: python3 -m pip install 'h3>=4,<5' 'shapely>=2,<3' 'numpy>=1.26,<3' 'rasterio>=1.4,<2' 'pandas>=2,<3' 'openpyxl>=3,<4'
+      - name: Fetch official massif commune list
+        run: curl -fL --retry 2 'https://www.data.gouv.fr/api/1/datasets/r/edd48209-e04b-47cc-9172-c3728c7e8463' -o /tmp/massifs.xlsx
+      - run: python3 -u scripts/rarete_relief_sensitivity.py --candidate /tmp/candidate --nature /tmp/nature --out /tmp/relief --tiles /tmp/relief-dem --cached-relief /tmp/previous-relief/relief-cache.json --massif-xlsx /tmp/massifs.xlsx
       - uses: actions/upload-artifact@v4
         if: always()
         with:
