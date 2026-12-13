@@ -25,9 +25,8 @@ def draw(plan,manifest):
             if rr and rr!=r:
                 candidates.append({"owner":o,"neighbor":p,"regions":[r,rr],"stratum":zone(y,x)})
     # A regional margin cannot cover the full neighboring quarter-degree owner.
-    # Use a fixed common seam window inside both sources, not a whole foreign owner.
-    # For owner-payload parity compare the same actual owner from its own region
-    # to the France source; seam window is a separate raw graph equality check.
+    # Compare each actual owner from its own region against the same national source.
+    # Do not require a foreign region to contain the entire neighboring owner.
     chosen=[];used=set()
     for category,count in [("mountain",7),("coastal",7),("other",6)]:
         rows=sorted((r for r in candidates if r["stratum"]==category),key=lambda r:hashlib.sha256((SEED+r["owner"]+r["neighbor"]).encode()).hexdigest())
@@ -44,8 +43,11 @@ def compare(a):
     assert sha(a.source)==manifest["sourceSha256"]
     national.ROOT=a.catalogue.resolve();a.out.mkdir(parents=True,exist_ok=True)
     s3=client();bucket=os.environ["R2_BUCKET"];reports=[]
-    for i,case in enumerate(sample["cases"]):
-        owner=case["owner"];k=tuple(map(int,owner[1:].split("_")));region=manifest["regions"][case["regions"][0]]
+    assert 0<=a.batch<4
+    cases=sample["cases"][a.batch*5:(a.batch+1)*5]
+    for case in cases:
+      for owner,region_id in zip([case["owner"],case["neighbor"]],case["regions"]):
+        k=tuple(map(int,owner[1:].split("_")));region=manifest["regions"][region_id]
         dest=a.out/"region.osm.pbf";s3.download_file(bucket,region["key"],str(dest))
         assert sha(dest)==region["sha256"] and dest.stat().st_size==region["bytes"]
         common=dict(keys_override=[k],source_scope="inter-region parity only",source_sha256=manifest["sourceSha256"],consolidated=True,reference_ids=set())
@@ -53,17 +55,18 @@ def compare(a):
         B=pack.build(dest,a.out/"regional",owner,**common)["packs"][owner]["blocks"]
         labels={x for x in set(A)|set(B) if x=="links" or x=="access" or x.startswith("snap_")}
         changed=sorted(x for x in labels if A.get(x,{}).get("sha256")!=B.get(x,{}).get("sha256"))
-        row={**case,"blocks":len(labels),"changed":changed};reports.append(row)
+        assert {"links","access"}<=labels and any(x.startswith("snap_") for x in labels)
+        row={**case,"testedOwner":owner,"testedRegion":region_id,"blocks":len(labels),"changed":changed};reports.append(row)
         print("CW5_INTER_REGION_PARITY",json.dumps(row),flush=True)
         (a.out/"report.json").write_text(json.dumps(reports,indent=2))
         dest.unlink()
         import shutil
         shutil.rmtree(a.out/"national");shutil.rmtree(a.out/"regional")
-    assert len(reports)==20 and all(not r["changed"] for r in reports),"inter-region parity failed"
+    assert len(reports)==10 and all(not r["changed"] for r in reports),"inter-region parity failed"
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("command",choices=["freeze","compare"])
     for arg in ("plan","manifest","sample"):p.add_argument("--"+arg,type=pathlib.Path,required=True)
-    p.add_argument("--manifest-sha",required=True)
+    p.add_argument("--manifest-sha",required=True);p.add_argument("--batch",type=int,default=0)
     for arg in ("source","catalogue","out"):p.add_argument("--"+arg,type=pathlib.Path)
     a=p.parse_args()
     if a.command=="freeze":
