@@ -1,0 +1,222 @@
+name: CW5 national staged reconstruction
+on:
+  push:
+    branches: [essai-cw5-exclusions-osm]
+    paths: [.github/workflows/cw5-national-staged-reconstruction.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-national-staged-reconstruction
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  AWS_EC2_METADATA_DISABLED: 'true'
+  R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+  R2_BUCKET: cimes-atlas
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'boto3>=1.37,<2'
+      - id: plan
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/frozen
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/frozen
+          gh run view 49164440080 --json conclusion --jq .conclusion | grep -x success
+          python scripts/cw5_national_staged_batches.py plan --root /tmp/frozen > /tmp/matrix.json
+          echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          python -c 'import json;m=json.load(open("/tmp/matrix.json"));print("CW5_NATIONAL_BATCH_PLAN",len(m["include"]),sum(len(x["shards"]) for x in m["include"]),"plus three reused pilots")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+  demand:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GROUP: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+      - name: Compute exact altitude demand for this batch
+        run: |
+          python -u scripts/cw5_national_staged_batches.py demand --root /tmp/frozen --group "$GROUP" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5/demand
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-demand-${{ matrix.id }}
+          path: /tmp/cw5/demand
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+  acquire:
+    needs: [plan,demand]
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GROUP: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-demand-${{ matrix.id }}
+          path: /tmp/cw5/demand
+      - name: Resume previous partial terrain checkpoint when retrying
+        if: github.run_attempt > 1
+        run: |
+          mkdir -p /tmp/cw5/terrain
+          gh run download "$GITHUB_RUN_ID" -n "CW5-national-terrain-$GROUP" -D /tmp/cw5/terrain || true
+          if [ -f /tmp/cw5/terrain/terrain.sqlite ]; then
+            PYTHONPATH=scripts python -c 'from atlas_walk_cw5_terrain_r2 import validate;print(validate("/tmp/cw5/terrain/terrain.sqlite"))'
+          fi
+      - name: Acquire missing terrain only and checkpoint verified snapshot
+        run: python -u scripts/cw5_national_staged_batches.py acquire --root /tmp/frozen --group "$GROUP" --demand /tmp/cw5/demand --out /tmp/cw5/terrain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-terrain-${{ matrix.id }}
+          path: /tmp/cw5/terrain
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+  build:
+    needs: [plan,acquire]
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GROUP: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-demand-${{ matrix.id }}
+          path: /tmp/cw5/demand
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-terrain-${{ matrix.id }}
+          path: /tmp/cw5/terrain
+      - name: Rebuild offline using authenticated terrain
+        run: python -u scripts/cw5_national_staged_batches.py build --root /tmp/frozen --group "$GROUP" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --demand /tmp/cw5/demand --terrain /tmp/cw5/terrain --out /tmp/cw5/built
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-built-${{ matrix.id }}
+          path: /tmp/cw5/built
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+  qualify:
+    needs: [plan,build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -m pip install 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-national-built-*
+          path: /tmp/built
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          pattern: CW5-pilot-built-*-not-certified
+          path: /tmp/built
+      - name: Check all 428 shards against independent frozen catalogue inventory
+        run: python -u scripts/cw5_national_staged_batches.py qualify --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --built /tmp/built --out /tmp/qualification
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-qualification-not-live
+          path: /tmp/qualification
+          if-no-files-found: warn
+          retention-days: 90
