@@ -8,6 +8,8 @@ P.add_argument('--national',action='store_true')
 P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
 P.add_argument('--direct-category',action='store_true')
+P.add_argument('--title-search',action='store_true',help='Complement exact names with bounded title-token search')
+from photo_title_search import title_query
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
@@ -113,6 +115,12 @@ def search(p):
             j=request(commons,{'action':'query','format':'json',**params})
             for row in j.get('query',{}).get('search' if mode=='commons-name' else 'geosearch',[]):
                 add(row.get('title','').removeprefix('File:'),mode)
+    if a.title_search and name:
+        query=title_query(name)
+        if query:
+            j=request(commons,{'action':'query','list':'search','srnamespace':6,'srsearch':query,'srlimit':8,'format':'json'})
+            for row in j.get('query',{}).get('search',[]):
+                add(row.get('title','').removeprefix('File:'),'commons-title-tokens')
     out=[]
     if results:
         j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription|LicenseUrl|AttributionRequired|Restrictions','iiurlwidth':320,'format':'json'})
