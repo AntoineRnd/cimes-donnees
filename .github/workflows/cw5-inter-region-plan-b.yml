@@ -1,0 +1,236 @@
+name: CW5 plan B isolated parallel border parity
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - 'scripts/cw5-inter-region-plan-b.py'
+      - '.github/workflows/cw5-inter-region-plan-b.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-inter-region-plan-b
+  cancel-in-progress: false
+env:
+  OSM_SNAPSHOT: france-261201.osm.pbf
+  SOURCE_SHA: bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a
+  MANIFEST_SHA: 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687
+  PLAN_SHA: d436b6609b8008006a704c52752f758958218782e7e202be28ce49890f1c9f28
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        batch: [2, 3]
+        group: [0, 1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49160071856
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-frozen-sample
+          path: /tmp/cw5-frozen
+      - uses: actions/download-artifact@v4
+        if: matrix.batch == 2
+        with:
+          run-id: 49160071856
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-report-2
+          path: /tmp/cw5-previous
+      - name: Check whether both sides already have verified reports
+        id: pending
+        run: |
+          python - <<'PY'
+          import os,json,pathlib
+          p=pathlib.Path("/tmp/cw5-previous/report.json")
+          sample=json.loads(pathlib.Path("/tmp/cw5-frozen/sample.json").read_text())
+          cases=sample["cases"][${{ matrix.batch }}*5:(${{ matrix.batch }}+1)*5]
+          def keys(cs):return {(c["owner"],c["neighbor"],o,r) for c in cs for o,r in zip([c["owner"],c["neighbor"]],c["regions"])}
+          def key(r):return (r["owner"],r["neighbor"],r["testedOwner"],r["testedRegion"])
+          rows=json.loads(p.read_text()) if p.is_file() else []
+          assert len({key(r) for r in rows})==len(rows) and all(key(r) in keys(cases) and r["blocks"]>0 and not r["changed"] for r in rows)
+          expected=keys(cases[${{ matrix.group }}:${{ matrix.group }}+1])
+          selected=[r for r in rows if key(r) in expected]
+          complete=len(selected)==2 and {key(r) for r in selected}==expected
+          if complete:
+              out=pathlib.Path("/tmp/cw5-seam");out.mkdir(exist_ok=True)
+              (out/"report.json").write_text(json.dumps(selected,indent=2))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("complete="+str(complete).lower()+"\n")
+          PY
+      - name: Restore exact verified source cache
+        if: steps.pending.outputs.complete != 'true'
+        id: source-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
+      - name: Fetch exact source with bounded resumable transfer
+        if: steps.pending.outputs.complete != 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+          R2_BUCKET: cimes-atlas
+          R2_SOURCE_KEY: sources/osm/france-261201.osm.pbf
+          SOURCE_TRANSPORT: r2
+        run: |
+          mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
+          cd /tmp/cw5-source
+          expected_size=5126827560
+          if [[ ! -f "$OSM_SNAPSHOT" ]]; then
+            if [[ "$SOURCE_TRANSPORT" == "r2" ]]; then
+              # Use the existing repository credentials, not a local user's token.
+              # Read-only HEAD + signed GET of the exact immutable input.
+              if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" ]]; then
+                echo "::error::Existing R2 repository credentials are missing."
+                exit 1
+              fi
+              url=$(python - <<'PY'
+          import os
+          import boto3
+          from botocore.config import Config
+          from botocore.exceptions import BotoCoreError, ClientError
+          s3 = boto3.client("s3", endpoint_url=os.environ["R2_ENDPOINT"],
+                            region_name="auto",
+                            config=Config(signature_version="s3v4",
+                                          s3={"addressing_style": "path"},
+                                          request_checksum_calculation="when_required",
+                                          response_checksum_validation="when_required",
+                                          connect_timeout=15, read_timeout=60,
+                                          retries={"mode": "standard", "total_max_attempts": 4}))
+          obj = {"Bucket": os.environ["R2_BUCKET"], "Key": os.environ["R2_SOURCE_KEY"]}
+          try:
+              meta = s3.head_object(**obj)
+              if meta["ContentLength"] != 5126827560:
+                  raise SystemExit("R2 source size mismatch")
+              print(s3.generate_presigned_url("get_object", Params=obj, ExpiresIn=21600, HttpMethod="GET"))
+          except (BotoCoreError, ClientError) as exc:
+              raise SystemExit("R2 source authentication or HEAD failed: " + type(exc).__name__)
+          PY
+              )
+              echo "::add-mask::$url"
+            elif [[ "$SOURCE_TRANSPORT" == "geofabrik" ]]; then
+              url="https://download.geofabrik.de/europe/france/$OSM_SNAPSHOT"
+            else
+              exit 1
+            fi
+            echo "Source transport: $SOURCE_TRANSPORT (URL redacted)"
+            # 6 x 40 minutes max; resume byte ranges, never restart an existing payload.
+            for attempt in 1 2 3 4 5 6; do
+              before=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              echo "Transfer attempt $attempt/6 from byte $before"
+              if curl --silent --fail --location --proto '=https' --proto-redir '=https' --retry 0 --connect-timeout 30 --max-time 2400 --max-filesize "$expected_size" --continue-at - -o "$OSM_SNAPSHOT.part" "$url"; then
+                break
+              else
+                rc=$?
+                echo "Transfer returned curl status $rc (URL redacted)"
+              fi
+              after=$(stat -c %s "$OSM_SNAPSHOT.part" 2>/dev/null || echo 0)
+              if [[ "$after" == "$expected_size" ]]; then break; fi
+              if (( after < before || after > expected_size )); then exit 1; fi
+              case "$rc" in
+                5|6|7|18|28|52|55|56) ;;
+                *) exit "$rc" ;;
+              esac
+              if [[ "$attempt" == 6 ]]; then exit "$rc"; fi
+              sleep 15
+            done
+            test "$(stat -c %s "$OSM_SNAPSHOT.part")" = "$expected_size"
+            echo "$SOURCE_SHA  $OSM_SNAPSHOT.part" | sha256sum -c -
+            mv "$OSM_SNAPSHOT.part" "$OSM_SNAPSHOT"
+          fi
+          test "$(stat -c %s "$OSM_SNAPSHOT")" = "$expected_size"
+          echo "$SOURCE_SHA  $OSM_SNAPSHOT" | sha256sum -c -
+          osmium fileinfo "$OSM_SNAPSHOT" > /tmp/cw5-exclusions/source-info.txt
+      - name: Save verified source before diagnostics
+        if: steps.pending.outputs.complete != 'true' && steps.source-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: /tmp/cw5-source/${{ env.OSM_SNAPSHOT }}
+          key: cw5-osm-${{ env.SOURCE_SHA }}
+      - name: Checkout pinned discovery catalogue
+        if: steps.pending.outputs.complete != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify both sides against France source
+        if: steps.pending.outputs.complete != 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+          R2_BUCKET: cimes-atlas
+        run: |
+          (cd /tmp/cw5-frozen && sha256sum -c sample.sha256)
+          python scripts/cw5-inter-region-plan-b.py compare --previous /tmp/cw5-previous/report.json --plan /tmp/cw5-frozen/shard-plan.json --manifest /tmp/cw5-frozen/regional-sources.json --manifest-sha "$MANIFEST_SHA" --sample /tmp/cw5-frozen/sample.json --source "/tmp/cw5-source/$OSM_SNAPSHOT" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5-seam --batch ${{ matrix.batch }} --group ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-inter-region-plan-b-report-${{ matrix.batch }}-${{ matrix.group }}
+          path: /tmp/cw5-seam/report.json
+          if-no-files-found: warn
+          retention-days: 90
+  gate:
+    needs: compare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/cw5-gate
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49160071856
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-frozen-sample
+          path: /tmp/cw5-gate/CW5-inter-region-frozen-sample
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49160071856
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-report-0
+          path: /tmp/cw5-gate/CW5-inter-region-report-0
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49160071856
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-report-1
+          path: /tmp/cw5-gate/CW5-inter-region-report-1
+      - run: |
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('/tmp/cw5-gate')
+          sample=json.loads((p/'CW5-inter-region-frozen-sample/sample.json').read_text())
+          expected={(c['owner'],c['neighbor'],o,r) for c in sample['cases'] for o,r in zip([c['owner'],c['neighbor']],c['regions'])}
+          rows=[r for i in range(2) for r in json.loads((p/f'CW5-inter-region-report-{i}/report.json').read_text())]
+          rows += [r for i in (2,3) for j in range(5) for r in json.loads((p/f'CW5-inter-region-plan-b-report-{i}-{j}/report.json').read_text())]
+          actual={(r['owner'],r['neighbor'],r['testedOwner'],r['testedRegion']) for r in rows}
+          assert len(expected)==len(rows)==len(actual)==40 and expected==actual
+          assert all(r['blocks']>0 and not r['changed'] for r in rows)
+          result={'seams':20,'owners':40,'blocks':sum(r['blocks'] for r in rows),'differences':0,'status':'border-parity-only-not-live'}
+          (p/'gate.json').write_text(json.dumps(result,indent=2)+'\n')
+          print('CW5_INTER_REGION_GATE',json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-inter-region-plan-b-complete-not-live
+          path: /tmp/cw5-gate/
+
