@@ -1,0 +1,112 @@
+name: HISTOIRE - livraison descriptions V1
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-delivery-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: essai-photos-panel-diversifie
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-description-preview-not-live
+          run-id: 49308452149
+          github-token: ${{ github.token }}
+          path: /tmp/story-preview
+      - name: Validate saved texts and build independent test index
+        run: |
+          python - <<'PY'
+          import collections, hashlib, json, pathlib
+          root = pathlib.Path('/tmp/story-preview')
+          def read(name):
+              return json.loads((root / (name + '.json')).read_text())
+          def require(condition, reason):
+              if not condition:
+                  raise ValueError(reason)
+          summary = read('summary')
+          require(summary['registry_sha256'] == '6ac6fb55395d3ad23cd529bc448fe12dfcec8fdd34c1a7e431c67b8f45ab2db4', 'Wrong registry')
+          require(summary['source_sha256'] == '2357d4fd5c5ca399f6af1be913d8ad2d854314fc8993ccbd0b6b9e78df3e8a95', 'Wrong source snapshot')
+          drafts = read('factual-drafts')
+          previews = read('description-previews')
+          wiki = read('wikipedia-existing')
+          require((len(drafts), len(previews), len(wiki)) == (136, 495, 275), 'Wrong saved counts')
+          records = {}
+          counts = collections.Counter()
+          for row in drafts + previews:
+              key = row.get('id')
+              require(isinstance(key, (str, int)) and not isinstance(key, bool) and str(key).strip() and str(key) not in records, 'Missing or duplicate catalogue ID')
+              key = str(key)
+              text = row.get('text')
+              require(isinstance(text, str) and 20 <= len(text.strip()) <= 1000, 'Invalid text ' + key)
+              require(row.get('name') and row.get('license') == 'Licence Ouverte 2.0', 'Missing attribution or rights ' + key)
+              if row in drafts:
+                  require(row.get('status') == 'factual_draft_not_published' and row.get('facts'), 'Wrong factual draft ' + key)
+                  kind = 'historical_facts'
+              else:
+                  require(row.get('status') == 'preview_not_published' and row.get('existing_story_policy') == 'do_not_replace', 'Wrong preview ' + key)
+                  kind = {'historical_description_candidate': 'historical_description', 'general_description_candidate': 'general_description'}.get(row.get('kind'))
+                  require(kind is not None, 'Unknown description type ' + key)
+              source = row.get('source')
+              if source == 'DATAtourisme':
+                  require(row.get('producer') and row.get('updated') and str(row.get('sourceId', '')).startswith(('http://', 'https://')), 'Missing tourism source ' + key)
+                  attribution = 'Source : ' + row['producer'] + ' · DATAtourisme · ' + row['updated']
+                  url = row['sourceId']
+                  date = row['updated']
+              elif source == 'Ministère de la Culture · Mérimée':
+                  url = row.get('source_url', '')
+                  require(url.startswith('https://pop.culture.gouv.fr/notice/merimee/') and row.get('source_updated'), 'Missing Mérimée notice ' + key)
+                  date = row['source_updated']
+                  attribution = 'Source : Ministère de la Culture · Mérimée · ' + str(date)
+              else:
+                  raise ValueError('Unrecognized source ' + key)
+              records[key] = {'id': key, 'name': row['name'], 'text': text, 'kind': kind,
+                              'source': source, 'source_url': url, 'updated': date,
+                              'license': row['license'], 'license_url': 'https://www.etalab.gouv.fr/licence-ouverte-open-licence/',
+                              'attribution': attribution, 'adaptation': row.get('adaptation', 'Synthèse factuelle à partir de la notice'),
+                              'existing_story_policy': 'do_not_replace'}
+              counts[kind] += 1
+          require(dict(counts) == {'historical_facts': 136, 'historical_description': 148, 'general_description': 347}, 'Wrong text categories')
+          wiki_ids = {str(r['id']) for r in wiki}
+          require(len(wiki_ids) == 275 and not wiki_ids.intersection(records), 'Would replace existing Wikipedia reference')
+          out = pathlib.Path('place-stories-v1')
+          out.mkdir(exist_ok=True)
+          def dump(name, obj):
+              p = out / (name + '.json')
+              p.write_text(json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n', encoding='utf-8')
+              return hashlib.sha256(p.read_bytes()).hexdigest()
+          digest = dump('index', records)
+          dump('manifest', {'schema': 1, 'status': 'test_only', 'count': len(records),
+                           'counts': dict(counts), 'registry_sha256': summary['registry_sha256'],
+                           'source_run_id': 49308452149, 'index_sha256': digest,
+                           'existing_story_policy': 'do_not_replace', 'wikipedia_references_preserved': 275})
+          print('STORY_DELIVERY_V1', json.dumps(dict(counts)), 'sha256', digest)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: place-stories-v1-not-live
+          path: place-stories-v1/
+      - name: Commit only the independent test index
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- place-stories-v1/
+          if git diff --cached --quiet; then echo "Already delivered"; else
+            git commit -m "Deliver attributed place descriptions V1 (test branch only)"
+            git push origin HEAD:refs/heads/essai-photos-panel-diversifie
+          fi
