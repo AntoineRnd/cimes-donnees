@@ -1,0 +1,70 @@
+name: PHOTO - rarete C plus
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-rarity-cplus.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  simulation:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Photo and rarity regression tests
+        run: |
+          python -m py_compile scripts/photo_rarity_cplus.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-photo-simulation-not-live
+          run-id: 49239046199
+          github-token: ${{ github.token }}
+          path: /tmp/previous
+      - name: Retrieve qualified terrain evidence by exact artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/terrain
+          gh api repos/AntoineRnd/cimes-donnees/actions/artifacts/16697953553/zip > /tmp/terrain.zip
+          echo 'b6535145f359422f4a5b0e458390de6f84bf32292f608961c7c41aaaaa04fbc8  /tmp/terrain.zip' | sha256sum -c -
+          unzip -q /tmp/terrain.zip -d /tmp/terrain
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-rarity-V1-consolidated-not-live
+          run-id: 49169713522
+          github-token: ${{ github.token }}
+          path: /tmp/border
+      - name: Compare C plus variants nationally and locally
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          python -u scripts/photo_rarity_cplus.py --atlas-root atlas-pinned --previous /tmp/previous --terrain /tmp/terrain --border /tmp/border
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-cplus-not-live
+          path: rarity-cplus/
+          if-no-files-found: warn
