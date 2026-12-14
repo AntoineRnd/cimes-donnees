@@ -1,0 +1,51 @@
+name: PHOTO - comparaison recherche ciblee 50 lieux
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-title-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Tests photo
+        run: |
+          python -m py_compile scripts/photo_audit.py scripts/photo_title_search.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - name: Compare same 50 missing places sequentially
+        run: |
+          mkdir -p title-pilot
+          python scripts/photo_audit.py --region rhone-alpes --diverse --missing-only --limit 50 --direct-category --output title-pilot/baseline.json
+          mv photo-review.html title-pilot/baseline.html
+          python scripts/photo_audit.py --region rhone-alpes --diverse --missing-only --limit 50 --direct-category --title-search --output title-pilot/enriched.json
+          mv photo-review.html title-pilot/enriched.html
+          python scripts/photo_quality.py --input title-pilot/enriched.json --output title-pilot/ranked.json --limit 80
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("title-pilot")
+          a,b=[json.loads((p/f).read_text()) for f in ("baseline.json","enriched.json")]
+          assert a["searched"]==b["searched"]==50, "Incomplete sample"
+          assert [r["id"] for r in a["results"]]==[r["id"] for r in b["results"]], "Sample differs"
+          out={"same_panel":True,"searched":50,"with_candidates_before":a["with_candidates"],"with_candidates_after":b["with_candidates"],"review_places_before":a["missing_with_review_candidates"],"review_places_after":b["missing_with_review_candidates"],"errors_before":a["errors"],"errors_after":b["errors"],"publication_approved":0}
+          (p/"comparison.json").write_text(json.dumps(out,indent=2))
+          print(out)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-title-pilot
+          path: title-pilot/
+          if-no-files-found: warn
