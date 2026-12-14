@@ -42,6 +42,25 @@ def name_evidence(name, other):
     if len(distinctive)==1 and len(next(iter(distinctive)))>=6 and (" "+a+" ") in (" "+b+" "): return "specific_phrase"
     return None
 
+def diagnostic(place,row):
+    """Expose name/coordinate mismatches without accepting them."""
+    name=row.get("Nom_du_POI") or ""
+    if not name: return None
+    try:
+        lat,lon=coordinate(row["Latitude"]),coordinate(row["Longitude"])
+        if not -90<=lat<=90 or not -180<=lon<=180: return None
+        dist=distance_m(place["lat"],place["lon"],lat,lon)
+    except (ValueError,TypeError,KeyError): return None
+    a,b=norm(place["name"]),norm(name)
+    distinct=set(a.split())-GENERIC
+    overlap=distinct & set(b.split())
+    if not overlap or dist>10000: return None
+    if not (dist<=2000 or (distinct<=set(b.split()) and len(distinct)>=2)): return None
+    return {"name":name,"distance_m":round(dist),"name_evidence":name_evidence(place["name"],name),
+            "shared_distinctive_tokens":sorted(overlap),"categories":row.get("Categories_de_POI"),
+            "uri":row.get("URI_ID_du_POI"),"description_present":bool(str(row.get("Description") or "").strip().lower() not in ("","null","none")),
+            "producer":row.get("Createur_de_la_donnee"),"last_update":row.get("Date_de_mise_a_jour")}
+
 def assess(place,row):
     kind=name_evidence(place["name"],row.get("Nom_du_POI"))
     if not kind: return None
@@ -97,21 +116,27 @@ def main():
         required={"Nom_du_POI","Latitude","Longitude","URI_ID_du_POI","Categories_de_POI"}
         if not required<=set(reader.fieldnames or []): raise RuntimeError("CSV schema differs")
         matches=collections.defaultdict(list)
+        diagnostics=collections.defaultdict(list)
         count=0
         for row in reader:
             count+=1
             for place in panel["places"]:
                 match=assess(place,row)
                 if match: matches[place["id"]].append(match)
+                candidate=diagnostic(place,row)
+                if candidate: diagnostics[place["id"]].append(candidate)
         report["csv_rows_scanned"]=count
         report["datatourisme_matches"]=[m for v in matches.values() for m in sorted(v,key=lambda x:(x["distance_m"],x["uri"]))[:3]]
         report["places_with_datatourisme_identity_candidates"]=len(matches)
+        report["diagnostic_candidates"]=[{"place_id":i,"candidates":sorted(v,key=lambda x:(not bool(x["name_evidence"]),-len(x["shared_distinctive_tokens"]),x["distance_m"]))[:5]} for i,v in diagnostics.items()]
+        report["places_with_diagnostic_candidates"]=len(diagnostics)
+        report["places_with_description_candidates"]=sum(any(c["description_present"] for c in v) for v in diagnostics.values())
         report["status"]="identity_pilot_complete"
     except (OSError,ValueError,RuntimeError,KeyError,csv.Error) as e:
         report["error"]=type(e).__name__+": "+str(e)[:200]
     finally:
         out.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
-        print({k:v for k,v in report.items() if k not in ("datatourisme_matches","pop_identity_notices","csv_fields")},flush=True)
+        print({k:v for k,v in report.items() if k not in ("datatourisme_matches","pop_identity_notices","csv_fields","diagnostic_candidates")},flush=True)
     if report["status"]!="identity_pilot_complete": raise SystemExit(2)
 
 if __name__=="__main__":
