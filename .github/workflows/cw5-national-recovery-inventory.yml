@@ -1,0 +1,117 @@
+name: CW5 national recovery inventory (read only)
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-national-recovery-inventory.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-national-recovery-inventory
+  cancel-in-progress: false
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: '49223059150'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Inventory every job and artifact, not only the first page
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/recovery
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" | jq -s '[.[].jobs[]]' > /tmp/recovery/jobs.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" | jq -s '[.[].artifacts[]]' > /tmp/recovery/artifacts.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq '{id,status,conclusion,head_sha,created_at,updated_at}' > /tmp/recovery/run.json
+          python - <<'PY'
+          import json,collections,pathlib
+          p=pathlib.Path('/tmp/recovery')
+          jobs=json.loads((p/'jobs.json').read_text())
+          arts=json.loads((p/'artifacts.json').read_text())
+          counts=collections.Counter((j['name'].split(' (')[0],j['status'],j['conclusion'] or '-') for j in jobs)
+          phases=[{'phase':k[0],'status':k[1],'conclusion':k[2],'count':v} for k,v in sorted(counts.items())]
+          artifacts=collections.Counter(a['name'].split('-')[2] if a['name'].startswith('CW5-national-') else 'other' for a in arts)
+          print('CW5_RECOVERY_RUN', (p/'run.json').read_text())
+          print('CW5_RECOVERY_JOBS',json.dumps(phases))
+          print('CW5_RECOVERY_ARTIFACTS',json.dumps(artifacts))
+          print('CW5_RECOVERY_ACTIVE',json.dumps([{k:j.get(k) for k in ('id','name','status','started_at')} for j in jobs if j['status']=='in_progress']))
+          print('CW5_RECOVERY_FAILED',json.dumps([{k:j.get(k) for k in ('id','name','conclusion','started_at','completed_at')} for j in jobs if j['conclusion'] in ('failure','timed_out')]))
+          PY
+      - name: Download existing completed or partial artifacts only
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'CW5-national-demand-*' --dir /tmp/demand
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'CW5-national-terrain-*' --dir /tmp/terrain
+      - name: Check SQLite, exact demands, existing terrain overlaps, and recovery potential
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python - <<'PY'
+          import json,sqlite3,pathlib,math,collections
+          from atlas_walk_cw5_terrain_cache import MODEL
+          from atlas_walk_cw5_terrain_r2 import sha
+          root=pathlib.Path('/tmp/recovery');report={'status':'read-only-inventory-not-certified','model':MODEL,'demand':[],'terrain':[]}
+          globaldb=sqlite3.connect(root/'inventory.sqlite')
+          globaldb.execute('create table demand(lat integer,lon integer,primary key(lat,lon))')
+          globaldb.execute('create table terrain(lat integer,lon integer,z real,primary key(lat,lon))')
+          globaldb.execute('create table conflict(lat integer,lon integer,primary key(lat,lon))')
+          demand_by_group={}
+          for p in sorted(pathlib.Path('/tmp/demand').glob('*')):
+              row={'artifact':p.name}
+              try:
+                  r=json.loads((p/'report.json').read_text());f=p/'demand.sqlite'
+                  assert sha(f)==r['demandSha256']
+                  with sqlite3.connect(f.resolve().as_uri()+'?mode=ro',uri=True) as db:
+                      assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+                      n=db.execute('select count(*) from demand').fetchone()[0]
+                      assert n==r['coordinates']
+                      with globaldb:globaldb.executemany('insert or ignore into demand values (?,?)',db.execute('select lat,lon from demand'))
+                  demand_by_group[p.name.removeprefix('CW5-national-demand-')]=(r,f)
+                  row.update(valid=True,coordinates=n,sha256=r['demandSha256'])
+              except Exception as e:row.update(valid=False,error=str(e))
+              report['demand'].append(row)
+          for p in sorted(pathlib.Path('/tmp/terrain').glob('*')):
+              row={'artifact':p.name}
+              try:
+                  f=p/'terrain.sqlite'
+                  group=p.name.removeprefix('CW5-national-terrain-')
+                  r=json.loads((p/'report.json').read_text()) if (p/'report.json').exists() else None
+                  if r:
+                      assert group in demand_by_group and r['demandSha256']==demand_by_group[group][0]['demandSha256']
+                      assert sha(f)==r['snapshot']['sha256']
+                  with sqlite3.connect(f.resolve().as_uri()+'?mode=ro',uri=True) as db:
+                      assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+                      rows=db.execute('select lat,lon,z from terrain where model=?',(MODEL,)).fetchall()
+                      assert all(isinstance(z,(int,float)) and math.isfinite(z) and z>-9999 for _,_,z in rows)
+                      row.update(sqliteValid=True,completeReport=bool(r),rows=len(rows),sha256=sha(f))
+                      # Partial cache rows are counted separately and not certified.
+                      if r:
+                          assert len(rows)==r['snapshot']['rows']
+                          with globaldb:
+                              for lat,lon,z in rows:
+                                  prev=globaldb.execute('select z from terrain where lat=? and lon=?',(lat,lon)).fetchone()
+                                  if prev and prev[0]!=z:globaldb.execute('insert or ignore into conflict values (?,?)',(lat,lon))
+                                  globaldb.execute('insert or ignore into terrain values (?,?,?)',(lat,lon,z))
+                  row.update(valid=True,missing=r.get('missing') if r else None)
+              except Exception as e:row.update(valid=False,error=type(e).__name__+':'+str(e))
+              report['terrain'].append(row)
+          report['summary']={'demandArtifacts':len(report['demand']),'validDemands':sum(x.get('valid',False) for x in report['demand']),'sumDemandCoordinates':sum(x.get('coordinates',0) for x in report['demand']),'uniqueDemandCoordinates':globaldb.execute('select count(*) from demand').fetchone()[0],'terrainArtifacts':len(report['terrain']),'validTerrainWithReports':sum(x.get('valid',False) and x.get('completeReport',False) for x in report['terrain']),'validPartialTerrain':sum(x.get('valid',False) and not x.get('completeReport',False) for x in report['terrain']),'uniqueVerifiedTerrainRows':globaldb.execute('select count(*) from terrain').fetchone()[0],'conflictingTerrainCoordinates':globaldb.execute('select count(*) from conflict').fetchone()[0],'coveredUniqueDemandCoordinates':globaldb.execute('select count(*) from demand d join terrain t using(lat,lon) left join conflict c using(lat,lon) where c.lat is null').fetchone()[0]}
+          globaldb.close()
+          (root/'report.json').write_text(json.dumps(report,indent=2))
+          print('CW5_RECOVERY_INVENTORY',json.dumps(report['summary']),flush=True)
+          print('CW5_RECOVERY_TERRAIN',json.dumps(report['terrain']),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-recovery-inventory-not-certified
+          path: |
+            /tmp/recovery/*.json
+          if-no-files-found: warn
+          retention-days: 30
