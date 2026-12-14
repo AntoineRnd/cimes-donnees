@@ -1,0 +1,66 @@
+"""National P18 reference inventory, not licence approval.
+Use the official INSEE codes in bounded batches. Preserve tested selections.
+No images downloaded, no app/CW5 writes. Unresolved => illustration.
+"""
+import argparse,collections,json,pathlib,time
+from photo_commune_pilot import GEO,SPARQL,CODE,get,municipalities,candidates
+GEO_SHA="e4908650fa93b6ed7f3556e5733412438292e952cef1f79c348fba034db6b4d0"
+def batch_query(codes):
+    if not codes or len(codes)>160 or any(not CODE.fullmatch(c) for c in codes):raise ValueError("Invalid batch")
+    values=" ".join('"'+c+'"' for c in codes)
+    q="SELECT DISTINCT ?code ?item ?image WHERE { VALUES ?code { "+values+" } ?item wdt:P374 ?code; wdt:P18 ?image. } ORDER BY ?code ?image"
+    obj,sha=get(SPARQL,{"format":"json","query":q})
+    rows=obj.get("results",{}).get("bindings")
+    if not isinstance(rows,list):raise ValueError("Invalid Wikidata result")
+    return rows,sha
+def load_previous(paths,bycode):
+    out={}
+    for path in paths:
+        s=json.loads((path/"summary.json").read_text())
+        if s["geo_response_sha256"]!=GEO_SHA or s["errors"]:raise ValueError("Invalid prior sample")
+        for r in json.loads((path/"records.json").read_text()):
+            i=r["code"]
+            if i not in bycode or i in out or bycode[i]["name"]!=r["name"]:raise ValueError("Prior sample conflict")
+            out[i]=r
+    if len(out)!=240 or sum(bool(r.get("photo")) for r in out.values())!=226:raise ValueError("Wrong baseline")
+    return out
+def main():
+    a=argparse.ArgumentParser()
+    for x in ("pilot","expanded","output"):a.add_argument("--"+x,type=pathlib.Path,required=True)
+    a.add_argument("--max-batches",type=int,default=30)
+    args=a.parse_args()
+    if not 1<=args.max_batches<=30:raise ValueError("Bounded audit budget")
+    args.output.mkdir(parents=True,exist_ok=True)
+    data,sha=get(GEO)
+    if sha!=GEO_SHA:raise ValueError("Official commune snapshot changed; requalification required")
+    bycode=municipalities(data)
+    if len(bycode)!=34746:raise ValueError("Wrong census")
+    previous=load_previous([args.pilot,args.expanded],bycode)
+    remaining=sorted(set(bycode)-set(previous))
+    results=dict(previous);errors=[];hashes=[]
+    checkpoint=args.output/"records.json"
+    def save():
+        checkpoint.write_text(json.dumps(list(results.values()),ensure_ascii=False,indent=2))
+    save()
+    for offset in range(0,min(len(remaining),160*args.max_batches),160):
+        codes=remaining[offset:offset+160]
+        try:
+            rows,sha=batch_query(codes);hashes.append(sha)
+            for code in codes:
+                status,files=candidates(code,rows)
+                results[code]=dict(bycode[code],status=status,candidate_files=files,photo=None,
+                                   fallback="illustration_cimes",licence_check="required_before_display")
+            save()
+        except (OSError,ValueError,RuntimeError) as e:
+            errors.append({"offset":offset,"error":str(e)[:250]});break
+        time.sleep(3)
+    report={"scope":"bounded national reference inventory first tranche","official_communes":len(bycode),"previous_sample_preserved":len(previous),
+            "inventory_count":len(results),"not_yet_scanned":len(bycode)-len(results),
+            "status_counts":dict(collections.Counter(r["status"] for r in results.values())),
+            "new_references_only":sum(r["status"]=="p18_candidate" for r in results.values()),
+            "previous_metadata_eligible":226,"visual_validation_count":0,"published":0,"wikidata_response_sha256":hashes,"errors":errors,
+            "note":"P18 references only, not photo approval. Preserve existing selected photographs. Unresolved or unsuitable photos use existing CIMES illustration. No application changes."}
+    (args.output/"summary.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
+    print("COMMUNE_REFERENCE_INVENTORY",json.dumps(report,ensure_ascii=False),flush=True)
+    if errors:raise SystemExit(2)
+if __name__=="__main__":main()
