@@ -40,8 +40,103 @@ jobs:
         with:
           name: CW5-national-frozen-inputs
           path: /tmp/frozen
-  demand:
+  sparse-regression:
     needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [g87_-5, g82_16, g83_15]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-national-frozen-inputs
+          path: /tmp/frozen
+      - name: Sparse policy unit tests and verified regional source
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python - <<'PY'
+          from unittest.mock import patch
+          from atlas_walk_partition import consolidated_raw,partition,links_bytes
+          from cw5_national_staged_batches import inputs
+          from pathlib import Path
+          inputs(Path('/tmp/frozen'))
+          empty=({},{}); sparse=({1:(45,5),2:(45,5.0001)},{(1,2,0):8})
+          for fixture in (empty,sparse):
+              with patch('atlas_walk_partition.selected_graph',side_effect=[fixture,fixture]):
+                  assert consolidated_raw('cut',[44,4,46,6],'parent')==fixture
+          with patch('atlas_walk_partition.selected_graph',side_effect=[empty,sparse]):
+              try: consolidated_raw('cut',[44,4,46,6],'parent')
+              except AssertionError: pass
+              else: raise AssertionError('Incomplete extract accepted')
+          with patch('atlas_walk_partition.selected_graph',return_value=empty):
+              try: consolidated_raw('cut',[44,4,46,6])
+              except AssertionError: pass
+              else: raise AssertionError('Benchmark minimum silently disabled')
+          assert partition(*empty)==({},{},{},{})
+          assert links_bytes({})
+          print('CW5_SPARSE_POLICY_TEST_PASS')
+          PY
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/frozen/regional-sources.json --manifest-sha 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687 --shard "$SHARD" --target /tmp/region.osm.pbf
+      - name: Reproduce actual failed shard and validate offline pack generation
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sparse
+          common=(--plan /tmp/frozen/shard-plan.json --source /tmp/region.osm.pbf --source-sha bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a --regional-manifest /tmp/frozen/regional-sources.json --regional-manifest-sha 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687 --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --catalogue-commit c5fe684ba97e2607b8fba6da49b236f182834879 --shard "$SHARD")
+          python -u scripts/atlas_walk_cw5_national_candidate.py demand "${common[@]}" --db /tmp/sparse/demand.sqlite --out /tmp/sparse/demand | tee /tmp/sparse/demand.log
+          grep -q '^CW5_SPARSE_GRAPH_VERIFIED ' /tmp/sparse/demand.log
+          python scripts/atlas_walk_cw5_terrain_r2.py restore --db /tmp/sparse/seed.sqlite --sha 4d160678966fbd09ac091fc43435cfb319e27e69658c3800a5a83d913bc5b34d
+          python -u scripts/atlas_walk_cw5_national_candidate.py build "${common[@]}" --db /tmp/sparse/seed.sqlite --terrain-sha 4d160678966fbd09ac091fc43435cfb319e27e69658c3800a5a83d913bc5b34d --out /tmp/sparse/built | tee /tmp/sparse/build.log
+          grep -q '^CW5_SPARSE_GRAPH_VERIFIED ' /tmp/sparse/build.log
+          PYTHONPATH=scripts python - <<'PY'
+          import json,os,pathlib
+          from atlas_walk_cw5_terrain_r2 import sha
+          p=pathlib.Path('/tmp/sparse')
+          d=json.loads((p/'demand/summit-status.json').read_text())
+          b=json.loads((p/'built/summit-status.json').read_text())
+          m=json.loads((p/'built/manifest.json').read_text())
+          plan=json.load(open('/tmp/frozen/shard-plan.json'))
+          assert set(d)==set(b)
+          assert set(m['packs'])==set(plan['shards'][os.environ['SHARD']])
+          for owner,entry in m['packs'].items():
+              f=p/'built'/(owner+'.cwp')
+              assert f.stat().st_size==entry['bytes'] and sha(f)==entry['sha256']
+          print('CW5_SPARSE_REAL_REGRESSION_PASS',os.environ['SHARD'],len(b),len(m['packs']))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-sparse-regression-${{ matrix.shard }}
+          path: |
+            /tmp/sparse/*.log
+            /tmp/sparse/demand/summit-status.json
+            /tmp/sparse/built/manifest.json
+            /tmp/sparse/built/summit-status.json
+          if-no-files-found: warn
+  demand:
+    needs: [plan,sparse-regression]
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -75,7 +170,9 @@ jobs:
           path: /tmp/frozen
       - name: Compute exact altitude demand for this batch
         run: |
-          python -u scripts/cw5_national_staged_batches.py demand --root /tmp/frozen --group "$GROUP" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5/demand
+          mkdir -p /tmp/previous-demand
+          gh run download 49173864705 -n "CW5-national-demand-$GROUP" -D /tmp/previous-demand || true
+          python -u scripts/cw5_national_staged_batches.py demand --root /tmp/frozen --group "$GROUP" --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --out /tmp/cw5/demand --previous /tmp/previous-demand
       - uses: actions/upload-artifact@v4
         if: always()
         with:
