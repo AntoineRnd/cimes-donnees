@@ -1,0 +1,35 @@
+name: PHOTO - enrichissement national par lots
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-national-batch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Tests photo
+        run: |
+          python -m py_compile scripts/photo_national_batch.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - name: National deduplicated inventory and batched Wikimedia references
+        run: python scripts/photo_national_batch.py --max-qids 3000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-national-batch
+          path: photo-national-batch/
+          if-no-files-found: warn
