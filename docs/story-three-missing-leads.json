@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-14",
+  "scope": "three missing leads, not publication approval",
+  "places": [
+    {
+      "id": "n35308286",
+      "name": "Pic du Canigou",
+      "status": "institutional_history_lead",
+      "sources": [
+        {
+          "url": "https://canigo-grandsite.com/a-propos-de/le-massif-du-canigo/histoire-dune-protection/",
+          "producer": "Syndicat Mixte Canigó Grand Site",
+          "facts": [
+            "Protection du sommet depuis 1951."
+          ]
+        },
+        {
+          "url": "https://canigo-grandsite.com/a-propos-de/",
+          "producer": "Syndicat Mixte Canigó Grand Site",
+          "facts": [
+            "Symbole culturel catalan, traditions et légendes associées au massif."
+          ]
+        },
+        {
+          "url": "https://fr.wikipedia.org/wiki/Pic_du_Canigou",
+          "producer": "Wikipédia",
+          "status": "article title found; identity and revision to verify"
+        }
+      ]
+    },
+    {
+      "id": "n7787911502",
+      "name": "Mont Rouch de France",
+      "status": "article_lead_identity_review",
+      "sources": [
+        {
+          "url": "https://fr.wikipedia.org/wiki/Mont_Rouch",
+          "producer": "Wikipédia",
+          "facts": [
+            "Article consacré au Mont Rouch, incluant le sommet français."
+          ],
+          "status": "verify separate summit identity and revision; no automatic QID reassignment"
+        }
+      ]
+    },
+    {
+      "id": "n7842899565",
+      "name": "Le Chevalier",
+      "qid": "Q31640176",
+      "status": "geographic_lead_only_no_history_verified",
+      "sources": [
+        {
+          "url": "https://www.arete-atlas.com/sommets/le-chevalier/",
+          "producer": "Arête Atlas",
+          "facts": [
+            "Sommet homonyme situé aux coordonnées proches de la fiche du catalogue."
+          ],
+          "status": "secondary geographic lead, not independent historical evidence"
+        },
+        {
+          "url": "https://donneespubliques.com/sommets/commune/jausiers-04096",
+          "producer": "Données publiques",
+          "status": "secondary geographic lead"
+        }
+      ]
+    }
+  ],
+  "approved_texts": 0
+}
