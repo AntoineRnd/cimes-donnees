@@ -1,4 +1,4 @@
-name: PHOTO - simulation rarete par categorie
+name: PHOTO - rarete categories ex aequo et export ZIP
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -82,6 +82,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rarity-category-preview-not-live
+          name: rarity-category-ties-not-live
           path: rarity-category-preview/
           if-no-files-found: warn
