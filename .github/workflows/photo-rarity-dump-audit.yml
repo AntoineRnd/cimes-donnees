@@ -1,0 +1,69 @@
+name: PHOTO - controle hors ligne Wikidata
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-rarity-dump-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/rarete/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow 'h3>=4,<5' 'shapely>=2,<3'
+      - name: Regression tests
+        run: |
+          python -m py_compile scripts/photo_rarity_dump_audit.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-closure-audit-not-live
+          run-id: 49276819945
+          github-token: ${{ github.token }}
+          path: /tmp/checkpoint
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-wikidata-national-direct-not-live
+          run-id: 49168471407
+          github-token: ${{ github.token }}
+          path: /tmp/direct
+      - name: Download official published sitelink table and checksum manifest
+        run: |
+          set -euo pipefail
+          base=https://dumps.wikimedia.org/wikidatawiki/latest
+          curl --fail --location --retry 2 --retry-delay 30 --max-time 120 --output /tmp/wikidata-md5sums.txt "$base/wikidatawiki-latest-md5sums.txt"
+          grep -E '^[0-9a-f]{32} +\*?wikidatawiki-20261201-wb_items_per_site\.sql\.gz$' /tmp/wikidata-md5sums.txt
+          curl --fail --location --retry 2 --retry-delay 30 --max-time 1200 --output /tmp/wikidata-sitelinks.sql.gz "$base/wikidatawiki-latest-wb_items_per_site.sql.gz"
+      - name: Offline checksum validation and catalogue sitelink scan
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          python -u scripts/photo_rarity_dump_audit.py --atlas-root atlas-pinned --direct /tmp/direct --checkpoint /tmp/checkpoint --dump /tmp/wikidata-sitelinks.sql.gz --manifest /tmp/wikidata-md5sums.txt --output rarity-dump-audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-dump-audit-not-live
+          path: rarity-dump-audit/
+          if-no-files-found: warn
