@@ -8,7 +8,6 @@ on:
 permissions:
   contents: read
   actions: read
-  actions: read
 concurrency:
   group: cw5-inter-region-resume
   cancel-in-progress: false
@@ -62,7 +61,7 @@ jobs:
           R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
           R2_BUCKET: cimes-atlas
           R2_SOURCE_KEY: sources/osm/france-261201.osm.pbf
-          SOURCE_TRANSPORT: ${{ inputs.source_transport || 'r2' }}
+          SOURCE_TRANSPORT: r2
         run: |
           mkdir -p /tmp/cw5-source /tmp/cw5-exclusions
           cd /tmp/cw5-source
