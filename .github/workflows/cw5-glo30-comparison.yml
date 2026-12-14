@@ -1,0 +1,57 @@
+name: CW5 Copernicus GLO30 comparison
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-glo30-comparison.yml
+      - scripts/cw5_glo30_comparison.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-glo30-comparison
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-seed
+      - name: Recover nine authenticated IGN references and matching demands
+        run: |
+          set -euo pipefail
+          for g in r20_3-0 r20_2-0 r20_3-1 r20_4-0 r20_4-1 r21_-1-2 r21_-1-0 r21_-2-0 r21_-1-1; do
+            gh run download 49223059150 --repo "$GITHUB_REPOSITORY" -n "CW5-national-terrain-$g" -D "/tmp/cw5-terrain/CW5-national-terrain-$g"
+            gh run download 49223059150 --repo "$GITHUB_REPOSITORY" -n "CW5-national-demand-$g" -D "/tmp/cw5-demand/CW5-national-demand-$g"
+          done
+      - name: Compare offline GLO30 raster samples with frozen IGN references
+        run: |
+          set -euo pipefail
+          python -m pip install 'rasterio>=1.4,<2' 'numpy>=2,<3'
+          python -m py_compile scripts/cw5_glo30_comparison.py
+          python -u scripts/cw5_glo30_comparison.py --root /tmp/cw5-pilot --cache /tmp/cw5-seed/terrain.sqlite --terrain /tmp/cw5-terrain --demand /tmp/cw5-demand --out /tmp/glo30-report --work /tmp/glo30-tiles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-GLO30-comparison-not-certified
+          path: /tmp/glo30-report
+          if-no-files-found: warn
+          retention-days: 30
