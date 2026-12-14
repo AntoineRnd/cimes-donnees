@@ -83,7 +83,15 @@ jobs:
               counts[kind] += 1
           require(dict(counts) == {'historical_facts': 136, 'historical_description': 148, 'general_description': 347}, 'Wrong text categories')
           wiki_ids = {str(r['id']) for r in wiki}
-          require(len(wiki_ids) == 275 and not wiki_ids.intersection(records), 'Would replace existing Wikipedia reference')
+          require(len(wiki_ids) == 275, 'Wrong Wikipedia reference count')
+          # The saved candidates can also have a Wikipedia lead. Keep them
+          # out of this delivery rather than overwrite existing source priority.
+          overlap = sorted(wiki_ids.intersection(records))
+          for key in overlap:
+              del records[key]
+          counts = collections.Counter(r['kind'] for r in records.values())
+          require(len(records) + len(overlap) == 631 and not wiki_ids.intersection(records), 'Candidate accounting or priority failure')
+          print('STORY_WIKIPEDIA_PRIORITY_EXCLUDED', len(overlap))
           out = pathlib.Path('place-stories-v1')
           out.mkdir(exist_ok=True)
           def dump(name, obj):
@@ -94,7 +102,7 @@ jobs:
           dump('manifest', {'schema': 1, 'status': 'test_only', 'count': len(records),
                            'counts': dict(counts), 'registry_sha256': summary['registry_sha256'],
                            'source_run_id': 49308452149, 'index_sha256': digest,
-                           'existing_story_policy': 'do_not_replace', 'wikipedia_references_preserved': 275})
+                           'existing_story_policy': 'do_not_replace', 'wikipedia_references_preserved': 275, 'candidates_before_priority': 631, 'excluded_wikipedia_priority': len(overlap)})
           print('STORY_DELIVERY_V1', json.dumps(dict(counts)), 'sha256', digest)
           PY
       - uses: actions/upload-artifact@v4
