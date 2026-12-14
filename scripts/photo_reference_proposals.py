@@ -47,7 +47,13 @@ def distance_m(a,b,c,d):
     return math.hypot((a-c)*111195,(b-d)*111195*math.cos(math.radians((a+c)/2)))
 
 def rights(md):
-    def get(k): return plain(md.get(k,{}).get("value",""))
+    # MediaWiki may return an empty array instead of an extmetadata object.
+    # Treat malformed or missing rights metadata as unknown, never approved.
+    if not isinstance(md,dict):md={}
+    def get(k):
+        field=md.get(k,{})
+        value=field.get("value","") if isinstance(field,dict) else ""
+        return plain(value) if isinstance(value,str) else ""
     lic,artist,url=get("LicenseShortName"),get("Artist"),get("LicenseUrl")
     restriction=get("Restrictions")
     match=re.fullmatch(r"CC BY(-SA)? ([1-4]\.0)",lic,re.I)
