@@ -1,4 +1,4 @@
-name: PHOTO - rarete categories ex aequo et export ZIP
+name: PHOTO - rarete planchers retour joueur
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -82,6 +82,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rarity-category-ties-not-live
+          name: rarity-category-floors-not-live
           path: rarity-category-preview/
           if-no-files-found: warn
