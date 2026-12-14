@@ -1,5 +1,5 @@
 import unittest
-from story_datatourisme_enrichment import match,uri,variants,valid,schema
+from story_datatourisme_enrichment import match,uri,variants,valid,schema,check_license
 class DatatourismeTests(unittest.TestCase):
     def setUp(self):
         self.p={"n":"Église Saint-Martin","c":"eglise","lat":45.0,"lon":4.0}
@@ -16,6 +16,12 @@ class DatatourismeTests(unittest.TestCase):
         self.assertFalse(match({"n1":self.p},{"n1"},[{**self.r,"types":"Place|Restaurant"}],set())[0])
         self.assertFalse(match({"n1":self.p},{"n1"},[{**self.r,"lat":"45.001"}],set())[0])
         self.assertFalse(match({"n1":self.p},{"n1"},[self.r,{**self.r,"sourceId":self.r["sourceId"]+"2"}],set())[0])
+    def test_open_license_codes(self):
+        for code in ("fr-lo","lov2","etalab-2.0"):
+            self.assertEqual(check_license({"license":code}),code)
+        for code in ("odbl","other",None):
+            with self.assertRaises(ValueError):
+                check_license({"license":code})
     def test_schema_metadata(self):
         self.assertEqual(schema(["Nom_du_POI","Categories_de_POI","Latitude","Longitude","Description","Createur_de_la_donnee","Date_de_mise_a_jour","URI_ID_du_POI"])["name"],"Nom_du_POI")
         self.assertFalse(valid({**self.r,"producer":""}))
