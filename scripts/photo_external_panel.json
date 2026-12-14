@@ -1,0 +1,353 @@
+{
+  "source_run": 49224349713,
+  "selection": "47 of 50 without priority_review or review",
+  "places": [
+    {
+      "id": "n9001873516",
+      "name": "Crêt de Bens",
+      "type": "sommet",
+      "lat": 45.356742,
+      "lon": 6.077047
+    },
+    {
+      "id": "n356382352",
+      "name": "Col sans nom · 2537 m",
+      "type": "col",
+      "lat": 45.303239,
+      "lon": 6.127854
+    },
+    {
+      "id": "n315555017",
+      "name": "Cascade de l'Oursière",
+      "type": "cascade",
+      "lat": 45.145801,
+      "lon": 5.914542
+    },
+    {
+      "id": "a244777232",
+      "name": "Lacs de Francin",
+      "type": "lac",
+      "lat": 45.478745,
+      "lon": 6.02327
+    },
+    {
+      "id": "a957437522",
+      "name": "Espace naturel sensible de la boucle des Moïles",
+      "type": "reserve",
+      "lat": 45.280348,
+      "lon": 5.493266
+    },
+    {
+      "id": "n7750463213",
+      "name": "Scialet du Tonnerre de Brest",
+      "type": "grotte",
+      "lat": 45.0924,
+      "lon": 5.6141
+    },
+    {
+      "id": "w118528603",
+      "name": "Église Sainte-Claire",
+      "type": "eglise",
+      "lat": 45.300654,
+      "lon": 5.64287
+    },
+    {
+      "id": "w161759547",
+      "name": "Chapelle",
+      "type": "chapelle",
+      "lat": 45.327612,
+      "lon": 5.331096
+    },
+    {
+      "id": "w80921432",
+      "name": "Bassin lavoir",
+      "type": "lavoir",
+      "lat": 45.341164,
+      "lon": 5.583126
+    },
+    {
+      "id": "n3623914619",
+      "name": "Alfred Fredet",
+      "type": "fontaine",
+      "lat": 45.257828,
+      "lon": 5.907843
+    },
+    {
+      "id": "w218919301",
+      "name": "Château de Cabarot",
+      "type": "chateau",
+      "lat": 45.45693,
+      "lon": 5.638322
+    },
+    {
+      "id": "w796421656",
+      "name": "Château de Savel",
+      "type": "ruines",
+      "lat": 44.882918,
+      "lon": 5.689999
+    },
+    {
+      "id": "w694559317",
+      "name": "Pont de la Tannerie sur le Guiers-Mort",
+      "type": "pont",
+      "lat": 45.347412,
+      "lon": 5.783587
+    },
+    {
+      "id": "n12695950712",
+      "name": "Roche Corbière",
+      "type": "belvedere",
+      "lat": 45.273829,
+      "lon": 5.465674
+    },
+    {
+      "id": "n3543975659",
+      "name": "Arbre Président",
+      "type": "arbre",
+      "lat": 45.126047,
+      "lon": 5.862065
+    },
+    {
+      "id": "n2076528814",
+      "name": "Calvaire",
+      "type": "calvaire",
+      "lat": 44.977969,
+      "lon": 5.804841
+    },
+    {
+      "id": "n12253289764",
+      "name": "Petit Rochefort",
+      "type": "colline",
+      "lat": 45.095914,
+      "lon": 5.68877
+    },
+    {
+      "id": "n12921803523",
+      "name": "Moulin Tardy",
+      "type": "moulin",
+      "lat": 45.394681,
+      "lon": 5.938414
+    },
+    {
+      "id": "w99479076",
+      "name": "Chapelle du Cordier",
+      "type": "oratoire",
+      "lat": 45.452413,
+      "lon": 5.295419
+    },
+    {
+      "id": "n7141595694",
+      "name": "Porte Neuve",
+      "type": "porte",
+      "lat": 45.32244,
+      "lon": 5.276818
+    },
+    {
+      "id": "a2962209202",
+      "name": "Mine de Brandes",
+      "type": "site",
+      "lat": 45.085577,
+      "lon": 6.086081
+    },
+    {
+      "id": "n568380252",
+      "name": "Sources du Cozon",
+      "type": "source",
+      "lat": 45.494917,
+      "lon": 5.886091
+    },
+    {
+      "id": "w34572738",
+      "name": "Synagogue ACJG Rachi",
+      "type": "synagogue",
+      "lat": 45.181966,
+      "lon": 5.725615
+    },
+    {
+      "id": "w233758950",
+      "name": "Temple de l'église protestante unie de France",
+      "type": "temple",
+      "lat": 44.853355,
+      "lon": 5.760904
+    },
+    {
+      "id": "w219183095",
+      "name": "Tour Rambaud",
+      "type": "tour",
+      "lat": 45.324355,
+      "lon": 5.27698
+    },
+    {
+      "id": "n881236418",
+      "name": "Aiguille Dulong de Rosnay",
+      "type": "sommet",
+      "lat": 45.244491,
+      "lon": 6.133195
+    },
+    {
+      "id": "n10880587525",
+      "name": "Pas des Fontanieux",
+      "type": "col",
+      "lat": 45.476023,
+      "lon": 5.854018
+    },
+    {
+      "id": "n1751249031",
+      "name": "Grande Cascade",
+      "type": "cascade",
+      "lat": 45.390286,
+      "lon": 5.940338
+    },
+    {
+      "id": "a32894911",
+      "name": "Espace naturel sensible de La Rolande",
+      "type": "reserve",
+      "lat": 45.39994,
+      "lon": 5.997156
+    },
+    {
+      "id": "n10926055649",
+      "name": "Trou Garou",
+      "type": "grotte",
+      "lat": 45.151897,
+      "lon": 5.56171
+    },
+    {
+      "id": "w143250240",
+      "name": "Église Sainte-Marguerite du Rivier",
+      "type": "eglise",
+      "lat": 45.202403,
+      "lon": 6.040247
+    },
+    {
+      "id": "w184785336",
+      "name": "Chapelle",
+      "type": "chapelle",
+      "lat": 45.18523,
+      "lon": 5.304974
+    },
+    {
+      "id": "w253560909",
+      "name": "Lavoir",
+      "type": "lavoir",
+      "lat": 45.329306,
+      "lon": 5.258144
+    },
+    {
+      "id": "w63119800",
+      "name": "Château de la Combe",
+      "type": "chateau",
+      "lat": 45.23348,
+      "lon": 5.891811
+    },
+    {
+      "id": "w364215938",
+      "name": "Chapelle de Notre-Dame de la Salette",
+      "type": "ruines",
+      "lat": 45.203354,
+      "lon": 6.280487
+    },
+    {
+      "id": "w431246640",
+      "name": "Pont du Martinet",
+      "type": "pont",
+      "lat": 45.345263,
+      "lon": 5.796436
+    },
+    {
+      "id": "n6677338749",
+      "name": "Le moulin à l'huile de noix",
+      "type": "curiosite",
+      "lat": 45.038994,
+      "lon": 5.198719
+    },
+    {
+      "id": "n1287462078",
+      "name": "Combe Laval",
+      "type": "belvedere",
+      "lat": 44.979963,
+      "lon": 5.332682
+    },
+    {
+      "id": "n8257196042",
+      "name": "Le tilleul bicentenaire",
+      "type": "arbre",
+      "lat": 45.29402,
+      "lon": 6.22679
+    },
+    {
+      "id": "n3992888443",
+      "name": "Calvaire",
+      "type": "calvaire",
+      "lat": 45.130038,
+      "lon": 5.559283
+    },
+    {
+      "id": "a1483283134",
+      "name": "Château de Villeneuve",
+      "type": "fort",
+      "lat": 45.553253,
+      "lon": 5.898752
+    },
+    {
+      "id": "n4274243349",
+      "name": "Moulin",
+      "type": "moulin",
+      "lat": 45.45977,
+      "lon": 5.889487
+    },
+    {
+      "id": "n8920404804",
+      "name": "Oratoire",
+      "type": "oratoire",
+      "lat": 45.057518,
+      "lon": 5.211336
+    },
+    {
+      "id": "n4558238430",
+      "name": "Motte castrale du Châtelard",
+      "type": "site",
+      "lat": 45.426078,
+      "lon": 5.533809
+    },
+    {
+      "id": "n8617831251",
+      "name": "Source de l'Échine",
+      "type": "source",
+      "lat": 44.938496,
+      "lon": 5.908394
+    },
+    {
+      "id": "a278850096",
+      "name": "Karma Migyur Ling",
+      "type": "temple",
+      "lat": 45.147979,
+      "lon": 5.408633
+    },
+    {
+      "id": "w183908470",
+      "name": "La Tour d'Infernet",
+      "type": "tour",
+      "lat": 45.414491,
+      "lon": 5.855612
+    }
+  ],
+  "pop_identity_notices": [
+    {
+      "id": "w694559317",
+      "notice": "PA00117271",
+      "commune": "Saint-Pierre-de-Chartreuse",
+      "title": "Pont de la Tannerie sur le Guiers-Mort",
+      "url": "https://pop.culture.gouv.fr/notice/merimee/PA00117271",
+      "status": "identity_documented_photo_rights_unverified"
+    },
+    {
+      "id": "a2962209202",
+      "notice": "PA00125738",
+      "commune": "Huez",
+      "title": "Site minier de Brandes",
+      "url": "https://pop.culture.gouv.fr/notice/merimee/PA00125738",
+      "status": "identity_documented_photo_rights_unverified"
+    }
+  ]
+}
