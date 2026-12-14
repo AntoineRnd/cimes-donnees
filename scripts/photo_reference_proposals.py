@@ -59,7 +59,9 @@ def rights(md):
     elif lic.casefold()=="public domain":
         expected="/publicdomain/mark/1.0/"
     u=urllib.parse.urlsplit(url)
-    valid=bool(expected and u.scheme in ("https","http") and u.hostname in ("creativecommons.org","www.creativecommons.org") and u.path.rstrip("/") == expected.rstrip("/"))
+    # Creative Commons localized deed and legal-code pages carry the same license.
+    license_path=re.sub(r"/(?:deed|legalcode)(?:\.[a-zA-Z0-9_-]+)?/?$","/",u.path)
+    valid=bool(expected and u.scheme in ("https","http") and u.hostname in ("creativecommons.org","www.creativecommons.org") and not u.username and not u.password and u.port in (None,80,443) and license_path.rstrip("/") == expected.rstrip("/"))
     return {"license":lic,"license_url":url,"artist":artist,"restrictions":restriction,
             "metadata_pass":bool(valid and artist and not restriction)}
 
