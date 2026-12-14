@@ -42,8 +42,31 @@ def generate(root,g,catalogue,sourcefile,shard,phase,db,out):
     args=["scripts/atlas_walk_cw5_national_candidate.py",phase,"--plan",root/"shard-plan.json","--source",sourcefile,"--source-sha",SOURCE,"--regional-manifest",root/"regional-sources.json","--regional-manifest-sha",REGIONS,"--catalogue",catalogue,"--catalogue-commit",CATALOGUE,"--shard",shard,"--db",db,"--out",out]
     if phase=="build":args+=["--terrain-sha",sha(db)]
     cmd(*args)
+def validate_demand(root,g):
+    r=read(root/"report.json");db=root/"demand.sqlite"
+    assert all(r[k]==g[k] for k in g)
+    assert r["status"]=="demand-only-not-certified" and sha(db)==r["demandSha256"]
+    with sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True) as c:
+        assert c.execute("pragma quick_check").fetchall()==[("ok",)]
+        assert c.execute("select count(*) from demand").fetchone()[0]==r["coordinates"]
+    seen=set()
+    for shard in g["shards"]:
+        st=read(root/shard/"summit-status.json")
+        assert isinstance(st,dict) and set(st.values())<={"qualified","no-path","access-excluded","altitude-missing"}
+        assert not seen.intersection(st)
+        seen.update(st)
+    return r
 def demand(a):
     g=select(a.root,a.group);a.out.mkdir(parents=True,exist_ok=True)
+    if a.previous and (a.previous/"report.json").is_file():
+        try:report=validate_demand(a.previous,g)
+        except (AssertionError,OSError,KeyError,ValueError,sqlite3.Error) as e:
+            print("CW5_PREVIOUS_DEMAND_REJECTED",g["id"],repr(e),flush=True)
+        else:
+            import shutil
+            shutil.copytree(a.previous,a.out,dirs_exist_ok=True)
+            print("CW5_NATIONAL_DEMAND_REUSED",g["id"],report["coordinates"],flush=True)
+            return
     src=source(a.root,g,a.out.parent/"region.osm.pbf")
     db=a.out/"demand.sqlite";TerrainDemand(db).close()
     for shard in g["shards"]:
@@ -118,7 +141,7 @@ def qualify(a):
     print("CW5_NATIONAL_GATE",json.dumps(report),flush=True)
     assert result["passes"] and not outside,"Altitude or independent owner inventory gate failed"
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("phase",choices=["plan","demand","acquire","build","qualify"]);p.add_argument("--root",type=pathlib.Path,required=True);p.add_argument("--group");p.add_argument("--catalogue",type=pathlib.Path);p.add_argument("--demand",type=pathlib.Path);p.add_argument("--terrain",type=pathlib.Path);p.add_argument("--built",type=pathlib.Path);p.add_argument("--out",type=pathlib.Path)
+    p=argparse.ArgumentParser();p.add_argument("phase",choices=["plan","demand","acquire","build","qualify"]);p.add_argument("--root",type=pathlib.Path,required=True);p.add_argument("--group");p.add_argument("--catalogue",type=pathlib.Path);p.add_argument("--demand",type=pathlib.Path);p.add_argument("--terrain",type=pathlib.Path);p.add_argument("--built",type=pathlib.Path);p.add_argument("--out",type=pathlib.Path);p.add_argument("--previous",type=pathlib.Path)
     a=p.parse_args()
     if a.phase=="plan":print(json.dumps({"include":batch_plan(a.root)},separators=(",",":")))
     else:globals()[a.phase](a)
