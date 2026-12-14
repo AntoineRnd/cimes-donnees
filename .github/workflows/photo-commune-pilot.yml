@@ -1,0 +1,33 @@
+name: PHOTO - pilote cartes communales
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-commune-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-communes-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_photo_commune_pilot.py' -v
+      - name: Audit 48 commune photo references
+        run: python scripts/photo_commune_pilot.py --output commune-photo-pilot
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: commune-photo-pilot-not-live
+          path: commune-photo-pilot/
+          if-no-files-found: warn
