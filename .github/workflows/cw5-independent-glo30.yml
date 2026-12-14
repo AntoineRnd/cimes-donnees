@@ -1,0 +1,166 @@
+name: CW5 independent Copernicus positive witness holdout
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - scripts/cw5_independent_glo30.py
+      - .github/workflows/cw5-independent-glo30.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-independent-glo30
+  cancel-in-progress: false
+jobs:
+  freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.freeze.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49305339550
+          github-token: ${{ github.token }}
+          name: CW5-targeted-national-inventory-not-certified
+          path: /tmp/inventory
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49294695557
+          github-token: ${{ github.token }}
+          name: CW5-targeted-IGN-checkpoint-not-certified
+          path: /tmp/ign
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49271099135
+          github-token: ${{ github.token }}
+          name: CW5-national-GLO30-candidate-cache-not-certified
+          path: /tmp/candidate
+      - name: Freeze sample before reference acquisition
+        id: freeze
+        run: |
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+          python -m py_compile scripts/cw5_independent_glo30.py
+          python -u scripts/cw5_independent_glo30.py freeze --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --inventory /tmp/inventory --ign /tmp/ign/ign.sqlite --candidate /tmp/candidate/candidate.sqlite --out /tmp/sample
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-independent-frozen-positive-sample
+          path: /tmp/sample
+  capture:
+    needs: freeze
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.freeze.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHARD: ${{ matrix.shard }}
+      GROUP: ${{ matrix.group }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-independent-frozen-positive-sample
+          path: /tmp/sample
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49271099135
+          github-token: ${{ github.token }}
+          name: CW5-national-GLO30-candidate-cache-not-certified
+          path: /tmp/candidate
+      - name: Restore selected regional graph and final pack
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+          mkdir -p /tmp/built
+          if gh api --paginate 'repos/AntoineRnd/cimes-donnees/actions/runs/49305339550/artifacts?per_page=100' --jq '.artifacts[].name' | grep -Fx "CW5-recovered-built-$GROUP"; then
+            gh run download 49305339550 -n "CW5-recovered-built-$GROUP" -D /tmp/built
+          else
+            gh run download 49275457486 -n "CW5-hybrid-built-$GROUP" -D /tmp/built
+          fi
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/frozen/regional-sources.json --manifest-sha 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687 --shard "$SHARD" --target /tmp/region.osm.pbf
+      - name: Capture the four frozen witnesses from this sector
+        run: |
+          python -u scripts/cw5_independent_glo30.py capture --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --sample /tmp/sample/sample.json --candidate /tmp/candidate/candidate.sqlite --source /tmp/region.osm.pbf --built /tmp/built --shard "$SHARD" --out /tmp/capture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-independent-context-${{ matrix.shard }}
+          path: /tmp/capture/contexts.json
+  compare:
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-independent-frozen-positive-sample
+          path: /tmp/sample
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49294695557
+          github-token: ${{ github.token }}
+          name: CW5-targeted-IGN-checkpoint-not-certified
+          path: /tmp/ign
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-independent-context-*
+          path: /tmp/contexts
+      - name: Acquire bounded IGN sample once and replay exact witnesses offline
+        run: |
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+          python -u scripts/cw5_independent_glo30.py compare --sample /tmp/sample/sample.json --contexts /tmp/contexts --ign /tmp/ign/ign.sqlite --out /tmp/compare
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-independent-GLO30-comparison-not-live
+          path: /tmp/compare
+          if-no-files-found: warn
