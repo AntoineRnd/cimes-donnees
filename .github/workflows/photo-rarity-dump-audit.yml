@@ -1,4 +1,4 @@
-name: PHOTO - controle hors ligne Wikidata
+name: PHOTO - controle hors ligne Wikidata et preflight reel
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -50,17 +50,38 @@ jobs:
           run-id: 49168471407
           github-token: ${{ github.token }}
           path: /tmp/direct
+      - name: Restore previously downloaded snapshot if available
+        id: dump-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/wikidata-md5sums.txt
+            /tmp/wikidata-sitelinks.sql.gz
+          key: wikidata-sitelinks-20261201-c1a9784398b5
       - name: Download official published sitelink table and checksum manifest
+        if: steps.dump-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           base=https://dumps.wikimedia.org/wikidatawiki/latest
           curl --fail --location --retry 2 --retry-delay 30 --max-time 120 --output /tmp/wikidata-md5sums.txt "$base/wikidatawiki-latest-md5sums.txt"
           grep -E '^[0-9a-f]{32} +\*?wikidatawiki-20261201-wb_items_per_site\.sql\.gz$' /tmp/wikidata-md5sums.txt
           curl --fail --location --retry 2 --retry-delay 30 --max-time 1200 --output /tmp/wikidata-sitelinks.sql.gz "$base/wikidatawiki-latest-wb_items_per_site.sql.gz"
+      - name: Verify pinned compressed archive before parsing
+        run: |
+          echo 'c1a9784398b5cb85ea978ebf6134669e606bc43cfa8e8a03a38fa0cc9b492a12  /tmp/wikidata-sitelinks.sql.gz' | sha256sum --check
       - name: Offline checksum validation and catalogue sitelink scan
+        id: scan
         run: |
           test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
           python -u scripts/photo_rarity_dump_audit.py --atlas-root atlas-pinned --direct /tmp/direct --checkpoint /tmp/checkpoint --dump /tmp/wikidata-sitelinks.sql.gz --manifest /tmp/wikidata-md5sums.txt --output rarity-dump-audit
+      - name: Preserve verified archive only if parsing failed
+        if: failure() && steps.scan.outcome == 'failure' && steps.dump-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /tmp/wikidata-md5sums.txt
+            /tmp/wikidata-sitelinks.sql.gz
+          key: wikidata-sitelinks-20261201-c1a9784398b5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
