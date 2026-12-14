@@ -3,7 +3,7 @@ Use the pinned 2089-exceptional candidate; preserve all its assignments.
 Wikidata is unavailable: unresolved historical language counts use a
 conservative lower bound, NOT a verified exclusion. Freeze nothing yet.
 """
-import argparse,collections,csv,hashlib,json,math,pathlib,random,re,sys
+import argparse,collections,csv,hashlib,json,math,pathlib,random,re,sys,zipfile
 from photo_priority_audit import load_registry,catalogue,canonicalize,digest,has_photo,ATLAS,LEVELS
 from photo_rarity_diagnostic import CANDIDATE,WITNESSES,wiki_bonus,historic_mh,EXCLUDED
 from photo_rarity_two_levers import natural_increment,MINIMAL
@@ -11,6 +11,10 @@ from photo_rarity_minimal import heritage
 from photo_reference_proposals import distance_m
 
 CAP={"lavoir","calvaire","croix","fontaine","oratoire","petit_patrimoine"}
+# Explicit review list from the 40 observed catalogue categories. Small heritage
+# and unknown/new categories receive no percentile-based exceptional fill.
+ELIGIBLE={"arbre","art_urbain","belvedere","cap","cascade","chapelle","chateau","col","colline","curiosite","dune","eglise","fort","grotte","lac","memorial","monument","mosquee","moulin","musee","parc","phare","place","plage","pont","port","porte","reserve","ruines","sculpture","site","synagogue","temple","tour","manoir","hotel_particulier"}
+MIN_CATEGORY=40
 T2={"phare","dune","cap","plage","port","musee","hotel_particulier","manoir","chateau","sculpture","art_urbain","place","memorial"}
 CENTERS_EXTRA={"Biviers":(45.237,5.808),"La Morte":(45.029,5.861),"Saint-Véran":(44.702,6.868)}
 def category(p):
@@ -36,15 +40,29 @@ def quota(n,pct):
     # integer arithmetic, ceil; a minimum not a cap
     return (n*pct+999)//1000
 
-def fill(rows,current,target,tier,eligible):
-    need=max(0,target-sum(current[r["id"]]==tier for r in rows))
+def fill(rows,current,target,tier,eligible,whole_score_groups=False):
+    already=sum(current[r["id"]]==tier for r in rows)
+    need=max(0,target-already)
     pool=ordered([r for r in rows if LEVELS.index(current[r["id"]])<LEVELS.index(tier) and eligible(r)])
     chosen=pool[:need]
+    boundary=None;decision="no_boundary";rejected_group=0;overshoot=0
+    if whole_score_groups and chosen and len(pool)>len(chosen):
+        boundary=chosen[-1]["score"]
+        above=[r for r in pool if r["score"]>boundary]
+        equal=[r for r in pool if r["score"]==boundary]
+        if len(above)+len(equal)>need:
+            overshoot=already+len(above)+len(equal)-target
+            # Strictly less than 20% of category target; all or none.
+            if overshoot*5<target:
+                chosen=above+equal;decision="include_whole_group"
+            else:
+                chosen=above;decision="stop_before_group";rejected_group=len(equal)
+        else:decision="complete_group"
     for r in chosen:current[r["id"]]=tier
     cutoff=rank(chosen[-1]) if chosen else None
     tied=sum(rank(r)==cutoff for r in pool) if cutoff is not None else 0
     tied_selected=sum(rank(r)==cutoff for r in chosen) if cutoff is not None else 0
-    return chosen,{"requested":target,"needed":need,"added":len(chosen),"shortfall":max(0,need-len(chosen)),"cutoff_score":cutoff[0] if cutoff else None,"cutoff_languages":cutoff[1] if cutoff else None,"cutoff_photo":bool(cutoff[2]) if cutoff else None,"exact_tie_pool":tied,"exact_tie_selected":tied_selected,"extra_if_inclusive_tuple":tied-tied_selected,"extra_if_inclusive_score":sum(r["score"]>=cutoff[0] for r in pool)-len(chosen) if cutoff else 0}
+    return chosen,{"requested":target,"needed":need,"added":len(chosen),"shortfall":max(0,need-len(chosen)),"cutoff_score":cutoff[0] if cutoff else None,"cutoff_languages":cutoff[1] if cutoff else None,"cutoff_photo":bool(cutoff[2]) if cutoff else None,"exact_tie_pool":tied,"exact_tie_selected":tied_selected,"extra_if_inclusive_tuple":tied-tied_selected,"extra_if_inclusive_score":sum(r["score"]>=cutoff[0] for r in pool)-len(chosen) if cutoff else 0,"boundary_score":boundary,"boundary_decision":decision,"rejected_score_group":rejected_group,"potential_overshoot":overshoot,"whole_score_groups":whole_score_groups}
 
 def exceptional_eligible(r):
     return not (r["generic"] or r["protected_summit"] or r["category"] in CAP or r["heritage_gate"] and r["frwiki"] is False)
@@ -116,10 +134,11 @@ def main():
             for r in group:
                 if final[r["id"]]!="exceptionnelle" and exceptional_eligible(r) and r["score"]>=4.25:
                     final[r["id"]]="exceptionnelle";national.append(r)
-        exc_target=0 if cat in CAP else quota(n,25)
-        if frozen or cat in CAP:
+        percentile_eligible=cat in ELIGIBLE and n>=MIN_CATEGORY and not frozen and cat not in CAP
+        exc_target=quota(n,25) if percentile_eligible else 0
+        if not percentile_eligible:
             exc_added=[];exc={"requested":exc_target,"needed":max(0,exc_target-oldcounts["exceptionnelle"]),"added":0,"shortfall":max(0,exc_target-oldcounts["exceptionnelle"]),"cutoff_score":None,"protected":frozen,"capped":cat in CAP}
-        else:exc_added,exc=fill(group,final,exc_target,"exceptionnelle",exceptional_eligible)
+        else:exc_added,exc=fill(group,final,exc_target,"exceptionnelle",exceptional_eligible,whole_score_groups=True)
         rem_target=quota(n,275)
         if frozen:
             rem={"requested":rem_target,"added":0,"shortfall":max(0,rem_target-oldcounts["remarquable"]),"cutoff_score":None,"protected":True}
@@ -128,7 +147,7 @@ def main():
         chosen=random.Random("CIMES-category-preview-20261214:"+cat).sample(sorted(new_exc,key=lambda r:r["id"]),min(20,len(new_exc)))
         panels[cat]=[{**r,"rarity":"exceptionnelle","reason":"national_threshold" if r in national else "category_minimum"} for r in chosen]
         after=collections.Counter(final[r["id"]] for r in group)
-        details[cat]={"total_named":n,"before":oldcounts,"after":after,"national_promotions":len(national),"category_exceptional":exc,"category_remarkable":rem,"new_exceptional":len(new_exc),"new_exceptional_with_photo":sum(r["photo"] for r in new_exc),"new_exceptional_unknown_frwiki":sum(r["heritage_gate"] and r["frwiki"] is None for r in new_exc),"new_exceptional_uncertain_languages":sum(r["language_status"]=="unverified_lower_bound" for r in new_exc),"new_exceptional_zero_languages":sum(r["languages_stored"]==0 for r in new_exc),"new_exceptional_min_score":min((r["score"] for r in new_exc),default=None),"sample_size":len(chosen)}
+        details[cat]={"total_named":n,"percentile_eligible":percentile_eligible,"before":oldcounts,"after":after,"national_promotions":len(national),"category_exceptional":exc,"category_remarkable":rem,"new_exceptional":len(new_exc),"new_exceptional_with_photo":sum(r["photo"] for r in new_exc),"new_exceptional_unknown_frwiki":sum(r["heritage_gate"] and r["frwiki"] is None for r in new_exc),"new_exceptional_uncertain_languages":sum(r["language_status"]=="unverified_lower_bound" for r in new_exc),"new_exceptional_zero_languages":sum(r["languages_stored"]==0 for r in new_exc),"new_exceptional_min_score":min((r["score"] for r in new_exc),default=None),"sample_size":len(chosen)}
     if any(LEVELS.index(final[i])<LEVELS.index(before[i]) for i in before):raise ValueError("Unexpected demotion")
     if any(r["protected_summit"] and final[r["id"]]!=before[r["id"]] for r in rows):raise ValueError("Protected summit changed")
     byid={r["id"]:r for r in rows}
@@ -148,12 +167,31 @@ def main():
             local[k]={"center":xy,"radius_km":km,"before":old,"after":new,"new_exceptionals":[{"id":r["id"],"name":r["name"],"category":r["category"]} for r in found if r["old"]!="exceptionnelle" and final[r["id"]]=="exceptionnelle"],"exceptional_summits":sum(r["protected_summit"] and final[r["id"]]=="exceptionnelle" for r in found)}
     photos={t:sum(final[r["id"]]==t and r["photo"] for r in rows) for t in LEVELS}
     gates={"nine_witnesses":all(r["rarity"]=="exceptionnelle" for r in witnesses.values()),"saint_veran_under_10_all_12km":local["Saint-Véran_12km"]["after"].get("exceptionnelle",0)<10,"saint_veran_under_10_summits_12km":local["Saint-Véran_12km"]["exceptional_summits"]<10,"castle_share_under_30":100*castle/counts["exceptionnelle"]<30,"no_demotions":True,"small_heritage_conflicts_zero":not cap_conflicts,"exact_languages_verified":not any(r["language_status"]=="unverified_lower_bound" for r in rows)}
-    report={"atlas_commit":ATLAS,"baseline_digest":CANDIDATE,"candidate_digest":digest(final),"named_cards":len(rows),"all_canonical":len(allrows),"counts":counts,"percentages":{k:round(100*v/len(rows),4) for k,v in counts.items()},"castle_exceptionals":castle,"raw_chateau_exceptionals":rawcastle,"castle_share_pct":round(100*castle/counts["exceptionnelle"],3),"photo_references":photos,"categories":details,"witnesses":witnesses,"local":local,"gates":gates,"language_status":collections.Counter(r["language_status"] for r in rows),"small_heritage_existing_exceptional_conflicts":cap_conflicts,"publication":False,"freeze_ready":False,"limitations":["No external API calls: unresolved counts use max(0, stored-2), a conservative sensitivity bound, not verified historical language lists.","Observed exclusions subtract from stored historical counts; live count drift remains possible.","Existing candidate tiers preserved, including all qualified summits. No new summit percentile promotion because isolation ranking evidence is not present in this workflow.","Category targets are minimum fills of current tiers, not forced equal shares. Ceiling rounding on all named cards; generic names cannot become exceptional. Small heritage cannot gain exceptionals; any prior conflict is reported, not silently demoted.","Existing known-negative French heritage evidence blocks new exceptional; unknown French evidence is flagged for review, not assumed verified.","Ties ordered score, languages, photo reference, stable hashed ID. Exact tied cutoffs are reported; numeric score alone is not sufficient to freeze without reviewing tie policy.","Photo reference used only as explicitly requested final substantive tie-break; no rights approval. Freeze existing assignments and decide future tie policy after review.","Biviers and La Morte centers are indicative village centers; Paris and Grenoble use pinned DILA study centers. Counts are straight-line radius, not accessible walking routes.","Saint-Veran 12 km all places and qualified summits shown separately.","No change to live catalogue, app, CW5, earned cards, or qualified Atlas."]}
+    report={"atlas_commit":ATLAS,"baseline_digest":CANDIDATE,"candidate_digest":digest(final),"named_cards":len(rows),"all_canonical":len(allrows),"counts":counts,"percentages":{k:round(100*v/len(rows),4) for k,v in counts.items()},"castle_exceptionals":castle,"raw_chateau_exceptionals":rawcastle,"castle_share_pct":round(100*castle/counts["exceptionnelle"],3),"photo_references":photos,"categories":details,"witnesses":witnesses,"local":local,"gates":gates,"language_status":collections.Counter(r["language_status"] for r in rows),"small_heritage_existing_exceptional_conflicts":cap_conflicts,"publication":False,"freeze_ready":False,"explicit_eligible_categories":sorted(ELIGIBLE),"minimum_category_size":MIN_CATEGORY,"exceptional_tie_rule":"whole equal-score group only if overshoot is strictly below 20% of minimum; otherwise stop before group","limitations":["No external API calls: unresolved counts use max(0, stored-2), a conservative sensitivity bound, not verified historical language lists.","Observed exclusions subtract from stored historical counts; live count drift remains possible.","Existing candidate tiers preserved, including all qualified summits. No new summit percentile promotion because isolation ranking evidence is not present in this workflow.","Exceptional percentile fill only for explicitly eligible categories with at least 40 named places; national score>=4.25 may still qualify a small category. Whole score-group safeguard may leave a category below target. Small heritage cannot gain exceptionals; prior conflicts reported.","Existing known-negative French heritage evidence blocks new exceptional; unknown French evidence is flagged for review, not assumed verified.","Exceptional percentile boundary uses whole equal-score groups with strict <20% overshoot. Remarkable fill retains score/languages/photo/hash ordering for this preview; review ties before freezing.","Photo reference used only as explicitly requested final substantive tie-break; no rights approval. Freeze existing assignments and decide future tie policy after review.","Biviers and La Morte centers are indicative village centers; Paris and Grenoble use pinned DILA study centers. Counts are straight-line radius, not accessible walking routes.","Saint-Veran 12 km all places and qualified summits shown separately.","No change to live catalogue, app, CW5, earned cards, or qualified Atlas."]}
     for name,value in (("summary",report),("candidate-not-live",final),("new-exceptional-panels",panels),("changes-review",changes),("thresholds-preview",{k:{"exceptional":v["category_exceptional"],"remarkable":v["category_remarkable"]} for k,v in details.items()})):
         (args.output/(name+".json")).write_text(json.dumps(value,ensure_ascii=False,indent=2 if name!="candidate-not-live" else None))
-    with (args.output/"rarete-geolocalisee-PROVISOIRE.csv").open("w",encoding="utf-8",newline="") as f:
-        writer=csv.writer(f);writer.writerow(["id","lat","lon","rarity","name","category","named"])
-        for r in sorted(allrows,key=lambda r:r["id"]):writer.writerow([r["id"],r["lat"],r["lon"],final.get(r["id"],"classique"),r["name"],r["category"],int(not r["unnamed"])])
+    # Boundary evidence queue: candidates near category cutoffs, witnesses,
+    # including rejected tied groups. No API requests in this preview.
+    boundary=[]
+    witness_ids=set(WITNESSES)
+    for r in rows:
+        meta=details[r["category"]]["category_exceptional"]
+        scores=[x for x in (meta.get("cutoff_score"),meta.get("boundary_score")) if x is not None]
+        if r["id"] in witness_ids or (scores and any(abs(r["score"]-s)<=.25 or r["score"]<=s<=r["score_upper"] for s in scores)):
+            if r["qid"] and r["language_status"]=="unverified_lower_bound":
+                boundary.append({"id":r["id"],"qid":r["qid"],"category":r["category"],"score_lower":r["score"],"score_upper":r["score_upper"],"witness":r["id"] in witness_ids})
+    (args.output/"wikidata-boundary-pending.json").write_text(json.dumps(boundary,ensure_ascii=False,separators=(",",":")))
+    csvpath=args.output/"rarete-geolocalisee-PROVISOIRE.csv"
+    with csvpath.open("w",encoding="utf-8",newline="") as f:
+        writer=csv.writer(f);writer.writerow(["id","lat","lon","rarity","name","category","named","family","score","photo_reference","rarity_before","score_upper","language_status"])
+        for r in sorted(allrows,key=lambda r:r["id"]):
+            writer.writerow([r["id"],r["lat"],r["lon"],final.get(r["id"],"classique"),r["name"],r["category"],int(not r["unnamed"]),r["family"],r["score"],int(r["photo"]),r["old"],r["score_upper"],r["language_status"]])
+    with zipfile.ZipFile(args.output/"cimes-rarete-geolocalisee-PROVISOIRE.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        z.write(csvpath,csvpath.name)
+    csvpath.unlink()
+    report["boundary_language_review_rows"]=len(boundary)
+    report["boundary_language_review_qids"]=len({r["qid"] for r in boundary})
+    (args.output/"summary.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
     print("CATEGORY_RARITY_PREVIEW",json.dumps({k:v for k,v in report.items() if k not in ("categories","witnesses","local")},ensure_ascii=False),flush=True)
     print("CATEGORY_RARITY_CATEGORIES",json.dumps(details,ensure_ascii=False),flush=True)
     print("CATEGORY_RARITY_WITNESSES",json.dumps(witnesses,ensure_ascii=False),flush=True)
