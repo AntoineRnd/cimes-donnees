@@ -1,0 +1,40 @@
+name: HISTOIRE - faits historiques DATAtourisme
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-datatourisme-history.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_story*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-datatourisme-drafts-not-live
+          run-id: 49302732996
+          github-token: ${{ github.token }}
+          path: /tmp/story-datatourisme
+      - name: Extract additional original historical facts
+        run: python scripts/story_datatourisme_history.py --revalidated /tmp/story-datatourisme --csv /tmp/datatourisme-pinned.csv --output story-history
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-datatourisme-history-not-live
+          path: story-history/
+          if-no-files-found: warn
