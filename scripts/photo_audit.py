@@ -7,6 +7,7 @@ P.add_argument('--region',default='rhone-alpes')
 P.add_argument('--national',action='store_true')
 P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
+P.add_argument('--direct-category',action='store_true')
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
@@ -72,7 +73,7 @@ def classify(p, file, sources, metadata):
         return 'priority_review'
     if direct and exact:
         return 'priority_review'
-    if direct or 'existing' in sources or both:
+    if direct or 'existing' in sources or both or ('wikidata-category' in sources and exact):
         return 'review'
     # Name alone cannot distinguish homonyms in different cities.
     # Retain as weak candidate only; never rank ahead of localized evidence.
@@ -92,6 +93,16 @@ def search(p):
         e=j.get('entities',{}).get(p['wd'],{})
         for claim in e.get('claims',{}).get('P18',[]):
             add(claim.get('mainsnak',{}).get('datavalue',{}).get('value'),'wikidata')
+        if a.direct_category:
+            categories=[]
+            for claim in e.get('claims',{}).get('P373',[]):
+                value=claim.get('mainsnak',{}).get('datavalue',{}).get('value')
+                if claim.get('rank')!='deprecated' and isinstance(value,str) and value.strip():
+                    categories.append(value.removeprefix('Category:'))
+            for category in sorted(set(categories))[:1]:
+                j=request(commons,{'action':'query','list':'categorymembers','cmtitle':'Category:'+category,'cmtype':'file','cmlimit':10,'format':'json'})
+                for row in j.get('query',{}).get('categorymembers',[]):
+                    add(row.get('title','').removeprefix('File:'),'wikidata-category')
         title=e.get('sitelinks',{}).get('frwiki',{}).get('title')
         if title:
             w=request('https://fr.wikipedia.org/w/api.php',{'action':'query','titles':title,'prop':'pageimages','piprop':'name','pilicense':'free','format':'json'})
@@ -104,7 +115,7 @@ def search(p):
                 add(row.get('title','').removeprefix('File:'),mode)
     out=[]
     if results:
-        j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription','iiurlwidth':320,'format':'json'})
+        j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription|LicenseUrl|AttributionRequired|Restrictions','iiurlwidth':320,'format':'json'})
         for page in j.get('query',{}).get('pages',{}).values():
             ii=next(iter(page.get('imageinfo',[])),{})
             md=ii.get('extmetadata',{})
@@ -122,7 +133,7 @@ def search(p):
                 elif identity_hold:
                     quality='weak'
                 # Preserve identity evidence for accepted weak candidates; visual review is separate.
-                out.append({'file':file,'lic':lic,'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+                out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
