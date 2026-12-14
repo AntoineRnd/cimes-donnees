@@ -31,13 +31,13 @@ def municipalities(rows):
         if type(pop)!=int or pop<0:raise ValueError("Invalid population")
         bycode[code]={"code":code,"name":r["nom"],"population":pop}
     return bycode
-def panel(bycode):
+def panel(bycode,per_band=SAMPLE_PER_BAND,skip=0):
     result=[];totals={}
     for name,lo,hi in BANDS:
         eligible=[r for r in bycode.values() if lo<=r["population"]<hi]
         totals[name]=len(eligible)
         eligible.sort(key=lambda r:hashlib.sha256(("CIMES-commune-v1-"+r["code"]).encode()).hexdigest())
-        result.extend(dict(r,band=name) for r in eligible[:SAMPLE_PER_BAND])
+        result.extend(dict(r,band=name) for r in eligible[skip:skip+per_band])
     return result,totals
 def file_key(url):
     try:
@@ -99,13 +99,14 @@ def commons(files):
             if meta:result[file]=dict(meta,file_key=title[5:])
     return result
 def main():
-    a=argparse.ArgumentParser();a.add_argument("--output",type=pathlib.Path,required=True);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("--output",type=pathlib.Path,required=True);a.add_argument("--per-band",type=int,default=12);a.add_argument("--skip",type=int,default=0);args=a.parse_args()
+    if not 1<=args.per_band<=48 or not 0<=args.skip<=48:raise ValueError("Invalid pilot budget")
     args.output.mkdir(parents=True,exist_ok=True)
     data,geo_sha=get(GEO)
     bycode=municipalities(data)
     if not 33000<=len(bycode)<=37000:raise ValueError("Unexpected metropolitan commune count")
-    selected,totals=panel(bycode)
-    if len(selected)!=48:raise ValueError("Incomplete panel")
+    selected,totals=panel(bycode,args.per_band,args.skip)
+    if len(selected)!=4*args.per_band:raise ValueError("Incomplete panel")
     records=[];errors=[];hashes=[]
     for offset in range(0,len(selected),8):
         batch=selected[offset:offset+8]
@@ -123,7 +124,7 @@ def main():
             errors.append({"batch":offset,"error":str(e)[:250]});break
         time.sleep(2)
     report={"scope":"metropolitan commune pilot","official_communes":len(bycode),"population_band_totals":totals,"geo_response_sha256":geo_sha,
-            "wikidata_response_sha256":hashes,"panel_size":len(selected),"completed":len(records),"metadata_eligible":sum(r["photo"] is not None for r in records),
+            "wikidata_response_sha256":hashes,"panel_size":len(selected),"skip_per_band":args.skip,"completed":len(records),"metadata_eligible":sum(r["photo"] is not None for r in records),
             "by_band":{b:dict(collections.Counter(r["status"] for r in records if r["band"]==b)) for b,_,_ in BANDS},
             "errors":errors,"visual_validation_count":0,"published":0,
             "note":"Sample is stratified by population, not a national census. P18 is a Wikidata representative image, not an official municipal endorsement. Licence metadata is checked, subject appearance is not visually reviewed. Existing photos are unchanged."}
