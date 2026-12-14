@@ -1,0 +1,52 @@
+name: HISTOIRE - dossier éditorial des sources
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-editorial-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_story*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-consolidated-not-live
+          run-id: 49301120982
+          github-token: ${{ github.token }}
+          path: /tmp/story-consolidated
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-datatourisme-drafts-not-live
+          run-id: 49302732996
+          github-token: ${{ github.token }}
+          path: /tmp/story-revalidated
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-datatourisme-history-not-live
+          run-id: 49304410210
+          github-token: ${{ github.token }}
+          path: /tmp/story-history
+      - name: Prepare editorial source dossier
+        run: python scripts/story_editorial_handoff.py --consolidated /tmp/story-consolidated --revalidated /tmp/story-revalidated --history /tmp/story-history --csv /tmp/datatourisme-pinned.csv --output story-editorial
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-editorial-not-live
+          path: story-editorial/
+          if-no-files-found: warn
