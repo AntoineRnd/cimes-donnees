@@ -44,7 +44,7 @@ jobs:
         run: |
           python -m py_compile scripts/photo_priority_audit.py
           python -m unittest discover -s scripts -p 'test_photo*.py' -v
-      - name: Verify pinned commits and audit coverage
+      - name: Verify pinned commits, canonical checksums and audit coverage
         run: |
           test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
           test "$(git -C cw5-pinned rev-parse HEAD)" = c5fe684ba97e2607b8fba6da49b236f182834879
