@@ -18,7 +18,11 @@ TYPES={
 "oratoire":{"oratoire"},"sculpture":{"statue","sculpture"},"art_urbain":{"fresque","sculpture"},"memorial":{"memorial","monument"},
 "ruines":{"ruines","vestiges"},"monument":{"monument","statue","obelisque","arc"}}
 def norm(s):
-    return " ".join(re.sub(r"[^a-z0-9]+"," ",unicodedata.normalize("NFKD",str(s or "").casefold()).encode("ascii","ignore").decode()).split())
+    # Remove combining accents, but keep punctuation as token boundaries.
+    # Dropping non-ASCII first joins l’édifice into ledifice.
+    n=unicodedata.normalize("NFKD",str(s or "").casefold()).replace("œ","oe").replace("æ","ae")
+    n="".join(ch for ch in n if not unicodedata.combining(ch))
+    return " ".join(re.sub(r"[^a-z0-9]+"," ",n).split())
 def distinct(s):
     n=norm(s)
     return n not in GENERIC and len(n)>=7 and len(n.split())>=2
