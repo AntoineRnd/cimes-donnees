@@ -9,6 +9,7 @@ P.add_argument('--grenoble',action='store_true')
 P.add_argument('--limit',type=int,default=500)
 P.add_argument('--direct-category',action='store_true')
 P.add_argument('--title-search',action='store_true',help='Complement exact names with bounded title-token search')
+P.add_argument('--missing-only',action='store_true',help='Sample only places without a photo reference')
 from photo_title_search import title_query
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
@@ -159,7 +160,7 @@ for path in paths:
         places.setdefault(str(p['id']),p)
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
-queue=sorted(places.values(),key=lambda p:(bool(p.get('img')),str(p['id'])))
+queue=sorted((missing if a.missing_only else places.values()),key=lambda p:(bool(p.get('img')),str(p['id'])))
 if a.diverse:
     import hashlib
     groups=collections.defaultdict(list)
