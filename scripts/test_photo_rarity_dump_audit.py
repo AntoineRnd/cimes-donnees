@@ -14,6 +14,19 @@ class DumpAuditTests(unittest.TestCase):
     def test_actual_preflight_requires_three_inserts(self):
         lines=SCHEMA+[PREFIX+b"(1,42,'frwiki','A');\n",PREFIX+b"(2,42,'enwiki','A');\n",PREFIX+b"(3,42,'cebwiki','A');\n"]
         self.assertEqual(scan(lines,{42},preflight=True)[1],3)
+    def test_actual_multiline_dump_format(self):
+        lines=SCHEMA+[b"INSERT INTO \x60wb_items_per_site\x60 VALUES\n",b"(1,42,'frwiki','A'),\n",b"(2,42,'cebwiki','A'),\n",b"(3,43,'enwiki','B');\n",b"-- Dump completed on 2026-12-04\n"]
+        found,n=scan(lines,{42,43})
+        self.assertEqual(n,3)
+        self.assertEqual(dict(found),{42:{"frwiki","cebwiki"},43:{"enwiki"}})
+    def test_tuple_and_separator_split_across_lines(self):
+        lines=SCHEMA+[b"INSERT INTO \x60wb_items_per_site\x60 VALUES\n",b"(1,42,\n",b"'frwiki','L\\'Abbaye')\n",b",\n",b"(2,42,0x646577696b69,'B')\n",b";\n",b"-- Dump completed on 2026-12-04\n"]
+        found,n=scan(lines,{42})
+        self.assertEqual(n,2)
+        self.assertEqual(found[42],{"frwiki","dewiki"})
+    def test_truncated_multiline_insert_is_not_success(self):
+        with self.assertRaises(ValueError):
+            scan(SCHEMA+[b"INSERT INTO \x60wb_items_per_site\x60 VALUES\n",b"(1,42,'frwiki','A'),\n"],{42})
     def test_scoped_scan(self):
         lines=SCHEMA+[PREFIX+b"(1,42,'frwiki','A'),(2,42,'cebwiki','A'),(3,43,'enwiki','B');\n",b"-- Dump completed on 2026-12-04\n"]
         found,n=scan(lines,{42,44})
