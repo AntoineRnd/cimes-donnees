@@ -1,0 +1,70 @@
+name: HISTOIRE - consolidation et premiers textes
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-consolidate-leads.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/rarete/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_story*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-coverage-not-live
+          run-id: 49296302491
+          github-token: ${{ github.token }}
+          path: /tmp/story-coverage
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-enrichment-not-live
+          run-id: 49294865400
+          github-token: ${{ github.token }}
+          path: /tmp/story-baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-variants-not-live
+          run-id: 49296302491
+          github-token: ${{ github.token }}
+          path: /tmp/story-variants
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-datatourisme-not-live
+          run-id: 49298209740
+          github-token: ${{ github.token }}
+          path: /tmp/story-datatourisme
+      - name: Install structured reader
+        run: python -m pip install pyarrow==19.0.1
+      - name: Consolidate sources and generate factual drafts
+        run: python scripts/story_consolidate_leads.py --coverage /tmp/story-coverage --baseline /tmp/story-baseline --variants /tmp/story-variants --datatourisme /tmp/story-datatourisme --parquet /tmp/merimee.parquet --output story-consolidated
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-consolidated-not-live
+          path: story-consolidated/
+          if-no-files-found: warn
