@@ -1,0 +1,118 @@
+{
+  "run": 49253198646,
+  "panel": 42,
+  "candidates": 511,
+  "shortlist": [
+    {
+      "id": "a247184648",
+      "name": "Fort d'Hoedic",
+      "qid": "Q22997234",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Hoedic_Port_Croix_Ancien_Fort_22072015_-_panoramio.jpg",
+      "evidence": "Source Commons identifie l'ancien fort et le monument historique; distance photo 259 m.",
+      "license_metadata": "CC BY-SA 3.0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "n1383054804",
+      "name": "Grand Pinier ou Pic Brun",
+      "qid": "Q3113704",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Sommet_du_grand_Pinier_ou_pic_Brun_(3117_m)_Parc_National_des_Ecrin,_Hautes-Alpes,_France_DSC_0924.jpg",
+      "evidence": "Légende et catégorie Commons identifient le sommet.",
+      "license_metadata": "CC BY-SA 4.0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "n3050323163",
+      "name": "Dent de Barme",
+      "qid": "Q19951808",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Dent_de_Barme_seen_from_the_Col_de_Susanfe_-_panoramio.jpg",
+      "evidence": "Titre et catégorie Susanfe concordants; cadrage à confirmer.",
+      "license_metadata": "CC BY-SA 3.0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "w38327851",
+      "name": "Villa Savoye",
+      "qid": "Q940746",
+      "source_page": "https://fr.wikipedia.org/wiki/Fichier:Villa_Savoye_en_2014.jpg",
+      "evidence": "Image principale de l'article et coordonnées de l'entité concordantes; rechercher une alternative autorisée.",
+      "license_metadata": "Image non libre",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "w48733778",
+      "name": "Fort du Lequin",
+      "qid": "Q17621892",
+      "source_page": "https://commons.wikimedia.org/wiki/File:Aerial_view_of_the_Lequin_Fort_and_Beach_on_Porquerolles_Island,_France_(53697927843).jpg",
+      "evidence": "Légende française explicite le fort du Lequin; à distinguer du fort voisin de l'Alycastre.",
+      "license_metadata": "CC BY 2.0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "w85224477",
+      "name": "Maison Jeanneret",
+      "qid": "Q3843577",
+      "source_page": "https://fr.wikipedia.org/wiki/Fichier:Paris_16_-_Villa_Jeanneret-Raaf_-2.JPG",
+      "evidence": "Image principale de l'article, entité à 13 m; rechercher une alternative autorisée.",
+      "license_metadata": "Image non libre",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "w85224488",
+      "name": "Maison La Roche",
+      "qid": "Q3278824",
+      "source_page": "https://en.wikipedia.org/wiki/File:Villa_La_Roche_2013.jpg",
+      "evidence": "Image principale, entité à 12 m; confirmer provenance et droits de l'architecture.",
+      "license_metadata": "CC-BY-SA-2.0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "n35308286",
+      "name": "Pic du Canigou",
+      "qid": null,
+      "source_page": "https://commons.wikimedia.org/wiki/File:Canigou_face_Est.jpg",
+      "evidence": "Légende Commons identifie la face est, prise depuis la crête du Barbet.",
+      "license_metadata": "CC0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    },
+    {
+      "id": "n7787911502",
+      "name": "Mont Rouch de France",
+      "qid": null,
+      "source_page": "https://commons.wikimedia.org/wiki/File:Mont_Rouch_de_France_05.07.2026.jpg",
+      "evidence": "Titre exact dans l'audit; sujet et provenance à confirmer.",
+      "license_metadata": "CC0",
+      "decision": "shortlist_only",
+      "visual_verified": false,
+      "rights_verified": false,
+      "publication_approved": false
+    }
+  ],
+  "unselected_places": 33,
+  "publication_approved": 0,
+  "note": "First selection based on source labels and identity evidence, not visual inspection. Non-free files are discovery leads only, not proposed for publication. Remaining 33 require further search or community contribution."
+}
