@@ -1,0 +1,33 @@
+name: PHOTO - pilote archives POP
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-pop-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Tests photo
+        run: python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - name: Audit historical photo metadata
+        run: python scripts/photo_pop_pilot.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-pop-pilot
+          path: photo-pop-pilot.json
+          if-no-files-found: warn
