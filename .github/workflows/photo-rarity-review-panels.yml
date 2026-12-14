@@ -1,0 +1,42 @@
+name: PHOTO - revue familles rarete et cols
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-rarity-review-panels.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow 'h3>=4,<5' 'shapely>=2,<3'
+      - name: Review regression tests
+        run: |
+          python -m py_compile scripts/photo_rarity_review_panels.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-diagnostic-not-live
+          run-id: 49264753337
+          github-token: ${{ github.token }}
+          path: /tmp/diagnostic
+      - name: Review col bonus and family examples without assigning new rarities
+        run: python scripts/photo_rarity_review_panels.py --diagnostic /tmp/diagnostic --output rarity-review-panels
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rarity-review-panels-not-live
+          path: rarity-review-panels/
