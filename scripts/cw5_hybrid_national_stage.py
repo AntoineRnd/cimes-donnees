@@ -63,7 +63,9 @@ def build(a):
     assert subprocess.check_output(["git","-C",str(a.catalogue),"rev-parse","HEAD"],text=True).strip()==CATALOGUE
     national.ROOT=a.catalogue.resolve()
     old=TerrainCache(a.ign,MODEL);new=TerrainCache(a.candidate,CANDIDATE)
-    src=source(a.root,g,a.out.parent/"region.osm.pbf");a.out.mkdir(parents=True,exist_ok=True)
+    # Create the download destination before boto3 opens its temporary file.
+    a.out.mkdir(parents=True,exist_ok=True)
+    src=source(a.root,g,a.out.parent/"region.osm.pbf")
     original=wm.witness;records={};pending=set();counts=collections.Counter()
     # Full IGN lookup first, then a provisional candidate. If the candidate
     # fails after consulting terrain, do not misclassify it as inaccessible.
