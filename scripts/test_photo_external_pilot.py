@@ -1,5 +1,5 @@
 import unittest
-from photo_external_pilot import assess, choose_resource, name_evidence
+from photo_external_pilot import assess, choose_resource, name_evidence, diagnostic
 
 class ExternalPilotTests(unittest.TestCase):
     def setUp(self):
@@ -18,6 +18,15 @@ class ExternalPilotTests(unittest.TestCase):
     def test_route_not_site(self):
         self.r["Categories_de_POI"]+="|https://www.datatourisme.fr/ontology/core#WalkingTour"
         self.assertIsNone(assess(self.p,self.r))
+    def test_diagnostic_distance_does_not_promote(self):
+        self.r["Latitude"]="45.309"
+        self.r["Description"]="Description disponible"
+        self.assertIsNone(assess(self.p,self.r))
+        self.assertTrue(diagnostic(self.p,self.r)["description_present"])
+    def test_diagnostic_generic_name_still_insufficient(self):
+        self.p["name"]="Chapelle"
+        self.r["Nom_du_POI"]="Chapelle"
+        self.assertIsNone(diagnostic(self.p,self.r))
     def test_regional_resource(self):
         d={"resources":[{"title":"datatourisme-reg-naq.csv","format":"csv"},{"title":"datatourisme-reg-ara.csv","format":"csv","id":"ara"}]}
         self.assertEqual(choose_resource(d)["id"],"ara")
