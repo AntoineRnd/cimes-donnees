@@ -1,7 +1,14 @@
 import unittest,collections
 from photo_priority_audit import digest
-from story_coverage_audit import clean_text,classify,frozen
+from story_coverage_audit import clean_text,classify,frozen,story_scope
 class StoryCoverageTests(unittest.TestCase):
+    def test_scope_keeps_nature_optional(self):
+        for p in ({"c":"sommet"},{"c":"lac"},{"c":"col"}):
+            self.assertEqual(story_scope(p),"nature_facultative")
+        for p in ({"c":"eglise"},{"c":"fort"},{"c":"site","t2":"chateau"}):
+            self.assertEqual(story_scope(p),"patrimoine_materiel")
+        for p in ({"c":"grotte","f":"nature"},{"c":"site"},{"c":"parc"}):
+            self.assertEqual(story_scope(p),"mixte_a_examiner")
     def test_description_is_not_source_approval(self):
         r=classify({"desc":"<p>Un lieu &amp; son histoire.</p>","wd":"Q42"},["n1"],set(),{"Q42":["frwiki","cebwiki"]},False)
         self.assertTrue(r["description_present"])
