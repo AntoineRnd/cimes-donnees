@@ -32,8 +32,8 @@ def main(a):
     ci,comm,ctiles,conf,invalid,cgeom=load_tiles(a.geo/"enrichi/atlas-communes","communes")
     ai,arr,atiles,aconf,ainvalid,ageom=load_tiles(a.geo/"enrichi/atlas-arrondissements","communes")
     assert len(comm)==34790 and len(arr)==45 and set(arr)<=set(comm)
-    old={**comm,**arr};wanted=set(old)-REPLACED
-    assert len(wanted)==34787
+    old={**comm,**arr};added={"65465":"Vielle-Aure"};wanted=(set(old)-REPLACED)|set(added)
+    assert len(wanted)==34788 and not set(added)&set(old)
     release=digest({"policy":POLICY,"geometry_sha256":SOURCE_SHA,"previous":GEO,"inventory":sorted(wanted)})
     headers={"schema":1,"release":release,"geometry_sha256":SOURCE_SHA}
     official={};names={};polys={};invalid_ref=[];unexpected=[];all_seen=set()
@@ -53,7 +53,8 @@ def main(a):
         assert all(len(r)>=4 and r[0]==r[-1] and all(len(p)==2 and all(math.isfinite(x) for x in p) for p in r) for poly in coords for r in poly)
         official[code]=g;polys[code]=coords
         # Preserve the current presentation name, especially arrondissement titles.
-        names[code]=old[code]["name"]
+        names[code]=old[code]["name"] if code in old else added[code]
+        if code in added:assert p.get("nom")==added[code],p
     missing=sorted(wanted-set(official))
     assert not missing,("Missing existing codes",missing)
     tiles=collections.defaultdict(dict);gs=[];gz=[];displays=[];tile_sizes=[];tile_gz=[];bbox={}
@@ -65,7 +66,8 @@ def main(a):
         n,z=write(out/"geometry"/(code+".json"),row);gs.append(n);gz.append(z)
         # Exact copy of the previous low-resolution presentation. This is
         # not used for ownership, place counts, or H3 masks.
-        n,_=write(out/"display"/(code+".json"),{**headers,"code":code,"name":names[code],"polygons":old[code]["polygons"]});displays.append(n)
+        display=old[code]["polygons"] if code in old else polys[code]
+        n,_=write(out/"display"/(code+".json"),{**headers,"code":code,"name":names[code],"polygons":display});displays.append(n)
     for t,rows in sorted(tiles.items()):
         n,z=write(out/"tiles"/(t+".json"),{**headers,"candidates":rows});tile_sizes.append(n);tile_gz.append(z)
     write(out/"index.json",{**headers,"tileRes":5,"tiles":sorted(tiles),"territoryCount":len(wanted),"policy":POLICY,"status":"candidate-not-published","activation_allowed":False})
@@ -87,7 +89,7 @@ def main(a):
         am=atiles.get(t,set());cm=(ctiles.get(t,set())-am)-REPLACED
         previous=sorted(app_locate(p,cm,comm,rawidx)+app_locate(p,am-REPLACED,arr,arridx))
         if len(expected)==1 and previous!=expected:stats[label]["oldMismatchOnUniqueReference"]+=1
-        if label=="interior" and names.get(ident) in ("Bésayes","Marches","Grenoble","Quimper","Arcachon","Saint-Véran","Les Villages Vovéens"):
+        if label=="interior" and names.get(ident) in ("Bésayes","Marches","Grenoble","Quimper","Arcachon","Saint-Véran","Les Villages Vovéens","Vielle-Aure"):
             examples.append({"code":ident,"name":names[ident],"old":previous,"new":actual})
     seen=set()
     for code,g in official.items():
@@ -115,10 +117,10 @@ def main(a):
     # Performance must be measured on-device, and a journal replay must pass
     # before replacing the old version.
     gate={"referenceChecksum":True,"existingTerritoryInventory":not missing,"sourceGeometryValid":not invalid_ref,"indexParityOnSample":not misses and all(not v["indexMismatch"] for v in stats.values()),"displayPreservedByConstruction":True,"unexpectedReferenceCodesReviewed":not unexpected}
-    report={**headers,"status":"candidate-not-published","activation_allowed":False,"territories":len(wanted),"tiles":len(tiles),"unexpectedMainlandCodes":sorted(unexpected),"missing":missing,"invalidReferenceCodes":invalid_ref,"indexMismatchExamples":misses,"metrics":{k:dict(v) for k,v in stats.items()},"witnesses":examples,"geometryBytes":metrics(gs),"geometryGzipBytes":metrics(gz),"tileIndexBytes":metrics(tile_sizes),"tileIndexGzipBytes":metrics(tile_gz),"previousDisplayBytes":metrics(displays),"gates":gate,"pending":["independent arrondissement topology review","app resolver parity","native performance","atomic local journal replay","photo audit"],"publication":False}
+    report={**headers,"status":"candidate-not-published","activation_allowed":False,"territories":len(wanted),"tiles":len(tiles),"addedOfficialCodes":added,"unexpectedMainlandCodes":sorted(unexpected),"missing":missing,"invalidReferenceCodes":invalid_ref,"indexMismatchExamples":misses,"metrics":{k:dict(v) for k,v in stats.items()},"witnesses":examples,"geometryBytes":metrics(gs),"geometryGzipBytes":metrics(gz),"tileIndexBytes":metrics(tile_sizes),"tileIndexGzipBytes":metrics(tile_gz),"previousDisplayBytes":metrics(displays),"gates":gate,"pending":["independent arrondissement topology review","app resolver parity","native performance","atomic local journal replay","photo audit"],"publication":False}
     write(a.report/"report.json",report)
     print("CIMES_5M_CANDIDATE_GATE",json.dumps(report,ensure_ascii=False),flush=True)
-    assert gate["existingTerritoryInventory"] and gate["indexParityOnSample"],"Candidate index incomplete; diagnostic only"
+    assert all(gate.values()),"Candidate index incomplete; diagnostic only"
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     for f in ("geo","catalogue","reference","out","report"):p.add_argument("--"+f,type=pathlib.Path,required=True)
