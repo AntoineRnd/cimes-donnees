@@ -1,4 +1,4 @@
-name: PHOTO - diagnostic national rarete
+name: PHOTO - reprise diagnostic national rarete
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -62,14 +62,27 @@ jobs:
           run-id: 49264087480
           github-token: ${{ github.token }}
           path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-diagnostic-not-live
+          run-id: 49264753337
+          github-token: ${{ github.token }}
+          path: /tmp/prior-diagnostic
       - name: Diagnose national reservoir and actual Wikidata sitelinks
         run: |
           test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
           test "$(git -C qualified-code rev-parse HEAD)" = 07fcde7e0648026a002ec5dbfb2a60037d378eff
-          python -u scripts/photo_rarity_diagnostic.py --atlas-root atlas-pinned --qualified-scripts qualified-code/scripts --minimal /tmp/minimal --direct /tmp/direct --candidate /tmp/candidate --output rarity-diagnostic
+          python -u scripts/photo_rarity_diagnostic.py --atlas-root atlas-pinned --qualified-scripts qualified-code/scripts --minimal /tmp/minimal --direct /tmp/direct --candidate /tmp/candidate --output rarity-diagnostic --prior /tmp/prior-diagnostic
+      - name: Review col bonus and family panels only after complete diagnosis
+        run: python scripts/photo_rarity_review_panels.py --diagnostic rarity-diagnostic --output rarity-review-panels
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: rarity-diagnostic-not-live
           path: rarity-diagnostic/
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: rarity-review-panels-not-live
+          path: rarity-review-panels/
