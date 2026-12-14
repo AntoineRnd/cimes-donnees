@@ -1,0 +1,118 @@
+name: CW5 Copernicus summit witness replay
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-glo30-witness-replay.yml
+      - scripts/cw5_glo30_witness_replay.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-glo30-witness-replay
+  cancel-in-progress: false
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-demand
+      - run: |
+          python -m pip install 'rasterio>=1.4,<2' 'numpy>=2,<3' 'osmium>=4,<5' 'h3>=4,<5'
+          python -m py_compile scripts/cw5_glo30_witness_replay.py
+          python -u scripts/cw5_glo30_witness_replay.py acquire --root /tmp/cw5-demand --work /tmp/glo30-tiles --out /tmp/candidate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-GLO30-witness-candidate-not-certified
+          path: /tmp/candidate
+  replay:
+    needs: acquire
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [g90_11, g96_3, g97_4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+      SHARD: ${{ matrix.shard }}
+      MANIFEST_SHA: 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-GLO30-witness-candidate-not-certified
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-ign
+      - name: Restore exact frozen graph and previous IGN decision
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2' 'rasterio>=1.4,<2' 'numpy>=2,<3'
+          mkdir -p /tmp/cw5-frozen /tmp/expected
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/cw5-frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/cw5-frozen
+          gh run download 49164440080 -n "CW5-pilot-built-$SHARD-not-certified" -D /tmp/expected
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/cw5-frozen/regional-sources.json --manifest-sha "$MANIFEST_SHA" --shard "$SHARD" --target /tmp/region.osm.pbf
+      - name: Replay identical graph with separate caches and compare complete witnesses
+        run: |
+          python -u scripts/cw5_glo30_witness_replay.py replay --root /tmp/cw5-frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --source /tmp/region.osm.pbf --ign /tmp/cw5-ign/terrain.sqlite --candidate /tmp/candidate/candidate.sqlite --expected /tmp/expected/summit-status.json --shard "$SHARD" --out /tmp/replay
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-GLO30-witness-replay-${{ matrix.shard }}-not-certified
+          path: |
+            /tmp/replay/report.json
+            /tmp/replay/witness-comparisons.json
+          if-no-files-found: warn
+  report:
+    needs: replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-GLO30-witness-replay-*-not-certified
+          path: /tmp/replays
+      - run: |
+          python - <<'PY'
+          import json,pathlib,collections
+          rows=[json.loads(p.read_text()) for p in pathlib.Path('/tmp/replays').glob('*/report.json')]
+          assert {r['shard'] for r in rows}=={'g90_11','g96_3','g97_4'}
+          assert sum(r['summits'] for r in rows)==305
+          old=collections.Counter();new=collections.Counter()
+          for r in rows:old.update(r['ignCounts']);new.update(r['candidateCounts'])
+          print('CW5_GLO30_PROOF_GATE',json.dumps({'summits':305,'ign':dict(old),'copernicus':dict(new),'changedStatuses':sum(len(r['changedStatuses']) for r in rows),'changedWitnesses':sum(len(r['changedWitnesses']) for r in rows),'newQualified':sum(len(r['newQualified']) for r in rows),'lostQualified':sum(len(r['lostQualified']) for r in rows),'status':'measured-not-certified','nationalSwitchAuthorized':False}))
+          PY
