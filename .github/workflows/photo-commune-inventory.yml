@@ -1,0 +1,46 @@
+name: PHOTO - inventaire communal national tranche 1
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-commune-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-communes-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_photo_commune_pilot.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: commune-photo-pilot-not-live
+          run-id: 49300122000
+          github-token: ${{ github.token }}
+          path: /tmp/communes-pilot
+      - uses: actions/download-artifact@v4
+        with:
+          name: commune-photo-expanded-not-live
+          run-id: 49300832320
+          github-token: ${{ github.token }}
+          path: /tmp/communes-expanded
+      - name: Inventory 4800 additional INSEE codes
+        run: python scripts/photo_commune_inventory.py --pilot /tmp/communes-pilot --expanded /tmp/communes-expanded --output commune-inventory
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: commune-reference-inventory-not-live
+          path: commune-inventory/
+          if-no-files-found: warn
