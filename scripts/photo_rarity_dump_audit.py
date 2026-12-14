@@ -8,48 +8,65 @@ from photo_rarity_diagnostic import CANDIDATE,EXCLUDED,wiki_sites
 
 PREVIEW="0a851fd4510d82c1e8efea61bf031d9a1d97df5abfde7f16dfa7331f18a532d8"
 PREFIX=b"INSERT INTO \x60wb_items_per_site\x60 VALUES "
-# SQL quoted values may contain escaped quotes, commas, parentheses and
-# multibyte page names. Binary values may also be rendered as hexadecimal.
-VALUE=rb"(?:'(?:[^'\\]+|\\.)*'|0x[0-9A-Fa-f]+)"
-ROW=re.compile(rb"\((\d+),(\d+),("+VALUE+rb"),"+VALUE+rb"\)")
+TABLE=rb"(?:\x60wb_items_per_site\x60|wb_items_per_site)"
+INSERT=re.compile(rb"^\s*INSERT\s+(?:IGNORE\s+)?INTO\s+"+TABLE+rb"\s*(?:\(([^)]*)\)\s*)?VALUES\s*",re.I)
+CREATE=re.compile(rb"^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"+TABLE+rb"\s*\(",re.I)
 FIELDS=(b"ips_row_id",b"ips_item_id",b"ips_site_id",b"ips_site_page")
+# Both quoted and hex binary SQL values; optional _binary introducer.
+VALUE=rb"(?:_binary\s*)?(?:'(?:[^'\\]|\\.)*'|0x[0-9A-Fa-f]+)"
+ROW=re.compile(rb"\(\s*(\d+)\s*,\s*(\d+)\s*,\s*("+VALUE+rb")\s*,\s*"+VALUE+rb"\s*\)",re.I)
+SEP=re.compile(rb"\s*,\s*")
+END=re.compile(rb"\s*;\s*$")
 def parse_insert(line):
-    if not line.startswith(PREFIX):raise ValueError("unexpected insert prefix")
-    pos=len(PREFIX);n=len(line)
+    head=INSERT.match(line)
+    if not head:raise ValueError("unexpected insert prefix: "+repr(line[:160]))
+    if head[1] is not None:
+        columns=tuple(x.strip().strip(b"\x60") for x in head[1].split(b","))
+        if columns!=FIELDS:raise ValueError("Unexpected explicit column order: "+repr(columns))
+    pos=head.end()
     while True:
         m=ROW.match(line,pos)
-        if not m:raise ValueError("unparsed SQL tuple at byte "+str(pos))
+        if not m:raise ValueError("unparsed SQL tuple at byte "+str(pos)+": "+repr(line[pos:pos+160]))
         yield int(m[2]),m[3]
         pos=m.end()
-        if line[pos:pos+1]==b",":
-            pos+=1
-        elif line[pos:pos+1]==b";" and not line[pos+1:].strip():
+        sep=SEP.match(line,pos)
+        if sep:
+            pos=sep.end()
+        elif END.match(line,pos):
             return
-        else:raise ValueError("unparsed SQL separator at byte "+str(pos))
+        else:raise ValueError("unparsed SQL separator at byte "+str(pos)+": "+repr(line[pos:pos+120]))
 
 def decode_site(value):
-    if value.startswith(b"0x"):value=bytes.fromhex(value[2:].decode("ascii"))
+    value=re.sub(rb"^_binary\s*",b"",value,flags=re.I)
+    if value.lower().startswith(b"0x"):value=bytes.fromhex(value[2:].decode("ascii"))
     else:value=value[1:-1]
-    if not re.fullmatch(rb"[a-zA-Z0-9_-]+",value):raise ValueError("invalid site identifier")
+    if not re.fullmatch(rb"[a-zA-Z0-9_-]+",value):raise ValueError("invalid site identifier: "+repr(value))
     return value.decode("ascii")
 
-def scan(lines,targets,progress=False):
+def scan(lines,targets,progress=False,preflight=False):
     found=collections.defaultdict(set);schema=[];rows=0;in_schema=False;footer=False;inserts=0
     for line in lines:
-        if line.startswith(b"CREATE TABLE \x60wb_items_per_site\x60"):
+        if CREATE.match(line):
             in_schema=True
         elif in_schema:
             field=re.match(rb"\s+\x60([^\x60]+)\x60\s",line)
             if field:schema.append(field[1])
-            if line.startswith(b")"):in_schema=False
-        if line.startswith(PREFIX):
+            if line.lstrip().startswith(b")"):in_schema=False
+        if INSERT.match(line):
             if tuple(schema)!=FIELDS:raise ValueError("Unexpected SQL table schema: "+str(schema))
             inserts+=1
+            if inserts==1:print("DUMP_REAL_INSERT_PREFIX",repr(line[:160]),flush=True)
             for number,site in parse_insert(line):
                 rows+=1
-                if number in targets:found[number].add(decode_site(site))
+                if number in targets or preflight:
+                    decoded=decode_site(site)
+                    if number in targets:found[number].add(decoded)
+            if preflight and inserts>=3:
+                print("DUMP_PREFLIGHT_OK",inserts,rows,flush=True)
+                return found,rows
             if progress and inserts%500==0:print("DUMP_PROGRESS",rows,len(found),"/",len(targets),flush=True)
-        elif line.startswith(b"INSERT INTO "):raise ValueError("Unexpected table in SQL dump")
+        elif re.match(rb"^\s*INSERT\b",line,re.I):
+            raise ValueError("Unexpected SQL insert format: "+repr(line[:200]))
         if line.startswith(b"-- Dump completed on"):footer=True
     if tuple(schema)!=FIELDS or not inserts or not footer:raise ValueError("Incomplete SQL dump or schema")
     return found,rows
@@ -93,6 +110,8 @@ def main():
     if args.dump.stat().st_size!=1925026161:raise ValueError("Unexpected compressed archive size")
     sha=check_file(args.dump,expected)
     print("DUMP_VERIFIED",filename,sha,len(qids),flush=True)
+    with gzip.open(args.dump,"rb") as f:
+        scan(f,set(),preflight=True)
     with gzip.open(args.dump,"rb") as f:
         found,rows=scan(f,{int(q[1:]) for q in qids},True)
     evidence={"Q"+str(k):sorted(wiki_sites({"sitelinks":{s:{} for s in sites}})) for k,sites in found.items()}
