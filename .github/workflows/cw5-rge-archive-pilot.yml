@@ -1,0 +1,51 @@
+name: CW5 RGE ALTI direct archive pilot
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-rge-archive-pilot.yml
+      - scripts/cw5_rge_archive_pilot.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-rge-archive-pilot
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-demand
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-seed
+      - name: Install local raster sampler
+        run: |
+          python -m pip install 'rasterio>=1.4,<2' 'pyproj>=3.7,<4'
+          command -v 7z
+      - name: Discover and sample direct official archives
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cw5_rge_archive_pilot.py
+          python -u scripts/cw5_rge_archive_pilot.py --root /tmp/cw5-demand --cache /tmp/cw5-seed/terrain.sqlite --out /tmp/rge-report --work /tmp/rge-data
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-RGE-direct-archive-parity-not-certified
+          path: /tmp/rge-report
+          if-no-files-found: warn
+          retention-days: 30
