@@ -15,7 +15,13 @@ ATLAS="f286448a96c1d44420cbfac1b6139e38d3b81b06"
 CW5="c5fe684ba97e2607b8fba6da49b236f182834879"
 
 def read(p): return json.loads(p.read_bytes())
-def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+def checksum_matches(path,expected):
+    # The qualified registry uses canonical JSON digests; individual
+    # delivery files may use the exact byte digest. Never skip either check.
+    return expected in (digest(read(path)),hashlib.sha256(path.read_bytes()).hexdigest())
 def shard_id(s):
     h=2166136261
     for ch in s:
@@ -28,19 +34,20 @@ def load_registry(root):
     if m["raritySha256"]!=EXPECTED_RARITY: raise ValueError("Unexpected rarity manifest")
     aliases=read(root/"aliases.json")
     overrides=read(root/"canonical-overrides.json")
-    if sha(root/"aliases.json")!=m["aliasSha256"] or sha(root/"canonical-overrides.json")!=m["overrideSha256"]:
+    if not checksum_matches(root/"aliases.json",m["aliasSha256"]) or not checksum_matches(root/"canonical-overrides.json",m["overrideSha256"]):
         raise ValueError("Identity files do not match manifest")
     if len(m["shards"])!=256: raise ValueError("Incomplete registry")
     levels={}
     for s,meta in sorted(m["shards"].items()):
         path=root/"shards"/(s+".json")
-        if sha(path)!=meta["sha256"]: raise ValueError("Shard checksum mismatch: "+s)
+        if not checksum_matches(path,meta["sha256"]): raise ValueError("Shard checksum mismatch: "+s)
         rows=read(path)
         if len(rows)!=meta["count"]: raise ValueError("Shard size mismatch: "+s)
         for i,v in rows.items():
             if i in levels or type(v)!=int or not 0<=v<=2 or shard_id(i)!=s: raise ValueError("Invalid rarity entry: "+i)
             levels[i]=v
     if dict(collections.Counter(LEVELS[v] for v in levels.values()))!=m["counts"]: raise ValueError("Registry totals differ")
+    if digest({i:LEVELS[v] for i,v in levels.items()})!=EXPECTED_RARITY: raise ValueError("Reconstructed rarity registry digest mismatch")
     return levels,aliases,overrides,m
 
 def catalogue(root):
