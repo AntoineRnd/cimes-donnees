@@ -62,7 +62,7 @@ def main():
     dt=set(index["ids"])
     if len(dt)!=3458:raise ValueError("Unexpected overlay")
     metrics=collections.defaultdict(collections.Counter);categories=collections.defaultdict(collections.Counter);scopes=collections.defaultdict(collections.Counter)
-    records=[];seen=set();named_seen=set();overlay_matches=set()
+    records=[];missing_material=[];seen=set();named_seen=set();overlay_matches=set()
     for i,p,ids,rs in canonicalize(raw,regions,aliases,overrides,True):
         seen.add(i)
         if i not in rarity:continue
@@ -78,6 +78,8 @@ def main():
             counter["no_identified_text_lead"]+=int(not (row["description_present"] or row["frwiki_verified_snapshot"] or row["other_wikipedia_snapshot"] or row["datatourisme_index_present"]))
             counter["missing_description_with_frwiki"]+=int(not row["description_present"] and row["frwiki_verified_snapshot"])
             counter["missing_description_with_datatourisme"]+=int(not row["description_present"] and row["datatourisme_index_present"])
+        if scope=="patrimoine_materiel" and tier in {"remarquable","classique"} and not row["description_present"]:
+            missing_material.append({"id":i,"name":p.get("n"),"category":p.get("c"),"subtype":p.get("t2"),"lat":p["lat"],"lon":p["lon"],"rarity":tier,"regions":rs,**row})
         if tier=="exceptionnelle" or tier=="remarquable" and not row["description_present"]:
             records.append({"id":i,"name":p.get("n"),"category":p.get("c"),"lat":p["lat"],"lon":p["lon"],"regions":rs,"rarity":tier,"story_scope":scope,**row,
             "priority":({"patrimoine_materiel":0,"mixte_a_examiner":3,"nature_facultative":6}[scope]+(0 if tier=="exceptionnelle" and not row["description_present"] else 1 if tier=="exceptionnelle" else 2)),
@@ -91,7 +93,9 @@ def main():
             "overlay_index_ids":len(dt),"overlay_matched_ids":len(overlay_matches),"overlay_unmatched_ids":sorted(dt-overlay_matches),
             "wikipedia_snapshot_date":snap["source_date"],"approved_texts":0,
             "limitations":["Description presence and length are proxies only, not validation of historical content or licensing.","DATAtourisme coverage is based on the pinned existing overlay index; actual source record and identity must be revalidated before reuse.","Wikipedia sitelinks indicate article existence on the dated snapshot, not content adequacy or source rights.","POP matching is not yet performed; no live source queries. No automatic publication."]}
-    for name,value in (("summary",report),("review-queue",records)):
+    missing_material.sort(key=lambda r:(r["rarity"]!="remarquable",not r["frwiki_verified_snapshot"],not r["datatourisme_index_present"],r["id"]))
+    report["missing_material_lower_tiers"]=len(missing_material)
+    for name,value in (("summary",report),("review-queue",records),("missing-material",missing_material)):
         (args.output/(name+".json")).write_text(json.dumps(value,ensure_ascii=False,indent=2 if name=="summary" else None))
     print("STORY_COVERAGE",json.dumps({k:v for k,v in report.items() if k not in ("by_category","overlay_unmatched_ids")},ensure_ascii=False),flush=True)
 if __name__=="__main__":main()
