@@ -30,7 +30,7 @@ def main():
     a.add_argument("--max-batches",type=int,default=30)
     a.add_argument("--resume",type=pathlib.Path)
     args=a.parse_args()
-    if not 1<=args.max_batches<=30:raise ValueError("Bounded audit budget")
+    if not 1<=args.max_batches<=150:raise ValueError("Bounded audit budget")
     args.output.mkdir(parents=True,exist_ok=True)
     data,sha=get(GEO)
     if sha!=GEO_SHA:raise ValueError("Official commune snapshot changed; requalification required")
@@ -50,7 +50,11 @@ def main():
     results=dict(previous);errors=[];hashes=[]
     checkpoint=args.output/"records.json"
     def save():
-        checkpoint.write_text(json.dumps(list(results.values()),ensure_ascii=False,indent=2))
+        tmp=checkpoint.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(results.values()),ensure_ascii=False,indent=2))
+        tmp.replace(checkpoint)
+        state={"inventory_count":len(results),"geo_response_sha256":GEO_SHA,"errors":errors,"checkpoint":True}
+        p=args.output/"summary.json";tmp=p.with_suffix(".tmp");tmp.write_text(json.dumps(state));tmp.replace(p)
     save()
     for offset in range(0,min(len(remaining),160*args.max_batches),160):
         codes=remaining[offset:offset+160]
@@ -73,4 +77,5 @@ def main():
     (args.output/"summary.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
     print("COMMUNE_REFERENCE_INVENTORY",json.dumps(report,ensure_ascii=False),flush=True)
     if errors:raise SystemExit(2)
+    if args.max_batches==150 and len(results)!=len(bycode):raise ValueError("Incomplete final inventory")
 if __name__=="__main__":main()
