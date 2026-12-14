@@ -1,0 +1,44 @@
+name: CW5 POST60 exact parity gate
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-ign-post60-gate.yml
+      - scripts/cw5_ign_post60_gate.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-ign-post60-gate
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-demand
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-seed
+      - run: |
+          python -m py_compile scripts/cw5_ign_post60_gate.py
+          python -u scripts/cw5_ign_post60_gate.py --root /tmp/cw5-demand --cache /tmp/cw5-seed/terrain.sqlite --out /tmp/post60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-POST60-exact-parity-not-national
+          path: /tmp/post60
+          if-no-files-found: warn
