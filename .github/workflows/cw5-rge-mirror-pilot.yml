@@ -1,0 +1,45 @@
+name: CW5 RGE ALTI independent archive mirror pilot
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-rge-mirror-pilot.yml
+      - scripts/cw5_rge_mirror_pilot.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-rge-mirror-pilot
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49163038619
+          github-token: ${{ github.token }}
+          pattern: CW5-national-shard-pilot-*-not-certified
+          path: /tmp/cw5-demand
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/cw5-seed
+      - run: |
+          python -m pip install 'rasterio>=1.4,<2' 'pyproj>=3.7,<4'
+          command -v 7z
+          python -u scripts/cw5_rge_mirror_pilot.py --root /tmp/cw5-demand --cache /tmp/cw5-seed/terrain.sqlite --out /tmp/mirror-report --work /tmp/mirror-data
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-RGE-mirror-diagnostic-not-certified
+          path: /tmp/mirror-report
+          if-no-files-found: warn
