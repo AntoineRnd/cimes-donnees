@@ -1,0 +1,57 @@
+name: PHOTO - couverture prioritaire par rarete
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-priority-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: cw5-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Photo regression tests
+        run: |
+          python -m py_compile scripts/photo_priority_audit.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - name: Verify pinned commits and audit coverage
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          test "$(git -C cw5-pinned rev-parse HEAD)" = c5fe684ba97e2607b8fba6da49b236f182834879
+          python scripts/photo_priority_audit.py --atlas-root atlas-pinned --cw5-root cw5-pinned
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-priority-audit
+          path: photo-priority-audit/
+          if-no-files-found: warn
