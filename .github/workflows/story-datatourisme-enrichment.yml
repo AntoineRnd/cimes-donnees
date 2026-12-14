@@ -1,4 +1,4 @@
-name: HISTOIRE - enrichissement DATAtourisme
+name: HISTOIRE - enrichissement DATAtourisme licence reconnue
 on:
   push:
     branches: [essai-photos-panel-diversifie]
