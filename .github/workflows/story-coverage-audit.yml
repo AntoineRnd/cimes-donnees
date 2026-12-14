@@ -1,4 +1,4 @@
-name: HISTOIRE - couverture nationale registre fige
+name: HISTOIRE - couverture patrimoine materiel et nature facultative
 on:
   push:
     branches: [essai-photos-panel-diversifie]
