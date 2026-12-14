@@ -1,5 +1,5 @@
 import unittest
-from photo_rarity_category_preview import category,languages,quota,fill,exceptional_eligible,remarkable_eligible
+from photo_rarity_category_preview import category,languages,quota,fill,exceptional_eligible,remarkable_eligible,ELIGIBLE,MIN_CATEGORY
 def row(i,score=3,**kw):
     return {"id":i,"score":score,"languages_used":5,"photo":False,"category":"lac","generic":False,"protected_summit":False,"unnamed":False,"heritage_gate":False,"frwiki":None,**kw}
 class CategoryPreviewTests(unittest.TestCase):
@@ -36,4 +36,28 @@ class CategoryPreviewTests(unittest.TestCase):
             self.assertFalse(exceptional_eligible({**r,**patch}))
         self.assertFalse(remarkable_eligible({**r,"protected_summit":True}))
         self.assertFalse(remarkable_eligible({**r,"unnamed":True}))
+    def test_whole_group_small_overshoot(self):
+        rows=[row(str(i),score=4 if i<11 else 3) for i in range(20)]
+        current={r["id"]:"remarquable" for r in rows}
+        added,report=fill(rows,current,10,"exceptionnelle",exceptional_eligible,whole_score_groups=True)
+        self.assertEqual(len(added),11)
+        self.assertEqual(report["boundary_decision"],"include_whole_group")
+    def test_whole_group_strict_twenty_percent(self):
+        rows=[row(str(i),score=4 if i<8 else 3) for i in range(12)]
+        current={r["id"]:"remarquable" for r in rows}
+        added,report=fill(rows,current,10,"exceptionnelle",exceptional_eligible,whole_score_groups=True)
+        self.assertEqual(len(added),8)
+        self.assertEqual(report["boundary_decision"],"stop_before_group")
+        self.assertEqual(report["shortfall"],2)
+    def test_existing_counts_in_overshoot(self):
+        rows=[row("old"+str(i),score=5) for i in range(8)]+[row("tie"+str(i),score=3) for i in range(4)]
+        current={r["id"]:"exceptionnelle" if r["id"].startswith("old") else "remarquable" for r in rows}
+        added,report=fill(rows,current,10,"exceptionnelle",exceptional_eligible,whole_score_groups=True)
+        self.assertEqual(len(added),0)
+        self.assertEqual(report["potential_overshoot"],2)
+    def test_explicit_category_policy(self):
+        self.assertEqual(MIN_CATEGORY,40)
+        self.assertIn("lac",ELIGIBLE)
+        self.assertNotIn("source",ELIGIBLE)
+        self.assertNotIn("lavoir",ELIGIBLE)
 if __name__=="__main__":unittest.main()
