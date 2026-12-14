@@ -70,3 +70,64 @@ jobs:
           path: /tmp/report/
           if-no-files-found: warn
           retention-days: 30
+  publish-comparison-only:
+    needs: build-and-compare
+    if: github.ref == 'refs/heads/essai-audit-territoires-national'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            scripts
+            territory-5m
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-territory-5m-candidate-not-published
+          path: /tmp/candidate
+      - name: Verify and publish immutable comparison data only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /tmp/candidate
+          sha256sum -c archive.sha256
+          mkdir /tmp/validated-territory
+          tar -xzf territory-5m-candidate.tar.gz -C /tmp/validated-territory
+          python - <<'PY'
+          import json, pathlib
+          root = pathlib.Path('/tmp/validated-territory')
+          report = json.loads(pathlib.Path('/tmp/candidate/report.json').read_text())
+          index = json.loads((root/'index.json').read_text())
+          release = '22b702154dd1eb63520f4e5f43cfe274f819b526f315db3f9ccd1725d205d394'
+          source = '0a315fa7707bd66c779e703a2de2d5ab88e53303df02e1aabde5071f7230a362'
+          for x in (report,index):
+              assert x['release']==release and x['geometry_sha256']==source
+              assert x['activation_allowed'] is False and x['status']=='candidate-not-published'
+          assert index['territoryCount']==report['territories']==34788
+          assert report['publication'] is False
+          assert set(p.name for p in root.iterdir())=={'index.json','geometry','display','tiles'}
+          geometry = {p.stem for p in (root/'geometry').glob('*.json')}
+          display = {p.stem for p in (root/'display').glob('*.json')}
+          tiles = {p.stem for p in (root/'tiles').glob('*.json')}
+          assert len(geometry)==34788 and display==geometry and tiles==set(index['tiles'])
+          for p in root.rglob('*'):
+              if p.is_file():
+                  assert p.suffix=='.json' and p.stat().st_size<50_000_000
+                  x=json.loads(p.read_text())
+                  assert x['schema']==1 and x['release']==release and x['geometry_sha256']==source
+                  if p.parent.name in {'geometry','display'}: assert x['code']==p.stem
+          print('Validated comparison package',release,len(geometry),len(tiles))
+          PY
+          cd "$GITHUB_WORKSPACE"
+          test ! -e territory-5m
+          mv /tmp/validated-territory territory-5m
+          git add -- territory-5m
+          git diff --cached --name-only | awk '!/^territory-5m\// {bad=1} END {exit bad}'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Host qualified 5m comparison data (activation disabled)'
+          git push origin HEAD:refs/heads/essai-audit-territoires-national
+          echo "Comparison-only public commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
