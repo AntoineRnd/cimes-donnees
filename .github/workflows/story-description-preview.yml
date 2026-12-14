@@ -1,0 +1,40 @@
+name: HISTOIRE - aperçus des descriptions ouvertes
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-description-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_story*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-editorial-not-live
+          run-id: 49306715214
+          github-token: ${{ github.token }}
+          path: /tmp/story-editorial
+      - name: Prepare short attributed descriptions
+        run: python scripts/story_description_preview.py --editorial /tmp/story-editorial --csv /tmp/datatourisme-pinned.csv --output story-description-preview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-description-preview-not-live
+          path: story-description-preview/
+          if-no-files-found: warn
