@@ -1,0 +1,44 @@
+name: PHOTO - priorite cartes exceptionnelles
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-exceptional-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Photo regression tests
+        run: |
+          python -m py_compile scripts/photo_exceptional_pilot.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: photo-priority-audit
+          run-id: 49235860143
+          github-token: ${{ github.token }}
+          path: /tmp/priority-audit
+      - name: Search Wikipedia first, then Wikidata and Commons
+        run: python -u scripts/photo_exceptional_pilot.py --panel /tmp/priority-audit/atlas_v1-missing-priority.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-exceptional-candidates-not-live
+          path: photo-exceptional/
+          if-no-files-found: warn
