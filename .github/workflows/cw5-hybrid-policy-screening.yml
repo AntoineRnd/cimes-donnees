@@ -1,0 +1,64 @@
+name: CW5 hybrid policy screening
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-hybrid-policy-screening.yml
+      - scripts/cw5_hybrid_policy_screening.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-hybrid-policy-screening
+  cancel-in-progress: false
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49262036550
+          github-token: ${{ github.token }}
+          pattern: CW5-GLO30-witness-replay-*-not-certified
+          path: /tmp/replays
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49262036550
+          github-token: ${{ github.token }}
+          name: CW5-GLO30-witness-candidate-not-certified
+          path: /tmp/candidate
+      - name: Recover actual per-summit query counts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/replay-logs
+          for j in 151558501841 151558501901 151558501963; do
+            gh run view 49262036550 --repo "$GITHUB_REPOSITORY" --job "$j" --log > "/tmp/replay-logs/$j.log"
+          done
+      - name: Evaluate six policies without new terrain requests
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cw5_hybrid_policy_screening.py
+          python -u scripts/cw5_hybrid_policy_screening.py --replays /tmp/replays --logs /tmp/replay-logs --catalogue catalogue-pinned --candidate /tmp/candidate/candidate.sqlite --out /tmp/hybrid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-hybrid-policy-screening-not-certified
+          path: /tmp/hybrid
+          if-no-files-found: warn
+          retention-days: 30
