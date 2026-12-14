@@ -1,0 +1,48 @@
+name: PHOTO - livraison index communal V1
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-commune-delivery.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: photo-communes-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: essai-photos-panel-diversifie
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_photo_commune*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: commune-reference-inventory-not-live
+          run-id: 49309514508
+          github-token: ${{ github.token }}
+          path: /tmp/communes-inventory
+      - name: Build reference-only shards
+        run: python scripts/photo_commune_delivery.py --inventory /tmp/communes-inventory --output commune-photos-v1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commune-photos-v1-not-live
+          path: commune-photos-v1/
+      - name: Commit only test branch photo references
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- commune-photos-v1/
+          if git diff --cached --quiet; then echo "Already delivered"; else
+            git commit -m "Deliver commune photo references V1 (test branch only)"
+            git push origin HEAD:refs/heads/essai-photos-panel-diversifie
+          fi
+          echo "COMMUNE_PHOTO_DELIVERY_COMMIT $(git rev-parse HEAD)"
