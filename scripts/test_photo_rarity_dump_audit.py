@@ -6,6 +6,14 @@ class DumpAuditTests(unittest.TestCase):
         line=PREFIX+rb"(1,42,'frwiki','L\'Abbaye, (ancienne)'),(2,42,'enwiki','Abbey \\ place'),(3,43,0x646577696b69,0x4142);"+b"\n"
         self.assertEqual(list(parse_insert(line)),[(42,b"'frwiki'"),(42,b"'enwiki'"),(43,b"0x646577696b69")])
         self.assertEqual(decode_site(b"0x646577696b69"),"dewiki")
+    def test_insert_variants(self):
+        for prefix in (b"INSERT INTO \x60wb_items_per_site\x60 VALUES",b"INSERT INTO wb_items_per_site VALUES ",b" INSERT IGNORE INTO \x60wb_items_per_site\x60 VALUES ",b"INSERT INTO \x60wb_items_per_site\x60 (\x60ips_row_id\x60,\x60ips_item_id\x60,\x60ips_site_id\x60,\x60ips_site_page\x60) VALUES "):
+            self.assertEqual(list(parse_insert(prefix+b"(1, 42, _binary 'frwiki', _binary 'A');\n")),[(42,b"_binary 'frwiki'")])
+        self.assertEqual(decode_site(b"_binary 'frwiki'"),"frwiki")
+        with self.assertRaises(ValueError):list(parse_insert(b"INSERT INTO other VALUES (1,42,'frwiki','A');"))
+    def test_actual_preflight_requires_three_inserts(self):
+        lines=SCHEMA+[PREFIX+b"(1,42,'frwiki','A');\n",PREFIX+b"(2,42,'enwiki','A');\n",PREFIX+b"(3,42,'cebwiki','A');\n"]
+        self.assertEqual(scan(lines,{42},preflight=True)[1],3)
     def test_scoped_scan(self):
         lines=SCHEMA+[PREFIX+b"(1,42,'frwiki','A'),(2,42,'cebwiki','A'),(3,43,'enwiki','B');\n",b"-- Dump completed on 2026-12-04\n"]
         found,n=scan(lines,{42,44})
