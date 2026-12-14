@@ -1,4 +1,4 @@
-name: PHOTO - rarete deux leviers
+name: PHOTO - rarete deux leviers lacs corriges
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -76,6 +76,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rarity-two-levers-not-live
+          name: rarity-two-levers-lakes-not-live
           path: rarity-two-levers/
           if-no-files-found: warn
