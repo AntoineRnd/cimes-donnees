@@ -1,0 +1,105 @@
+name: CW5 final inventory scope verification (no rebuild)
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-final-scope-verification.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-final-scope-verification
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49305339550
+          github-token: ${{ github.token }}
+          name: CW5-targeted-national-inventory-not-certified
+          path: /tmp/inventory
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49294695557
+          github-token: ${{ github.token }}
+          name: CW5-two-outside-owners-audit
+          path: /tmp/owners
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - name: Verify the official French municipal coverage independently
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/scope
+          curl --fail --location --retry 3 --max-time 180 'https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2026/geojson/communes-5m.geojson.gz' -o /tmp/communes.geojson.gz
+          echo '0a315fa7707bd66c779e703a2de2d5ab88e53303df02e1aabde5071f7230a362  /tmp/communes.geojson.gz' | sha256sum -c -
+          python -m pip install 'shapely>=2,<3'
+          PYTHONPATH=scripts python -u - <<'PY'
+          import collections,gzip,json,math,pathlib,sqlite3
+          from shapely.geometry import Point,shape
+          from atlas_walk_cw5_terrain_cache import gate
+          from cw5_national_staged_batches import inputs, SOURCE, CATALOGUE
+          from atlas_walk_cw5_terrain_r2 import sha
+          root=pathlib.Path('/tmp/inventory')
+          read=lambda p: json.loads(p.read_text())
+          report=read(root/'report.json')
+          hybrid=read(root/'hybrid-report.json')
+          status=read(root/'summit-status.json')
+          packs=read(root/'pack-inventory.json')
+          plan,_=inputs(pathlib.Path('/tmp/frozen'))
+          assert report['publication'] is False and report['sourceSha256']==SOURCE and report['catalogueCommit']==CATALOGUE
+          assert report['shards']==428 and report['packs']==1594
+          assert set(packs)=={o for v in plan['shards'].values() for o in v}
+          assert all(p['sha256']==p['verifiedSha256'] for p in packs.values())
+          assert len(status)==25658
+          actual=gate(status)
+          assert actual['passes'] and all(report[k]==v for k,v in actual.items())
+          assert hybrid['groups']==119 and hybrid['uniquePendingIGNCoordinates']==0 and hybrid['publication'] is False
+          assert sha(root/'ign-pending.sqlite')==hybrid['pendingSha256']
+          with sqlite3.connect(root/'ign-pending.sqlite') as db:
+              assert db.execute('select count(*) from demand').fetchone()[0]==0
+          audited=read(pathlib.Path('/tmp/owners/report.json'))['places']
+          outside=report['outsideFrozenOwners']
+          assert set(outside)==set(audited)=={'n1221402446','n577180140'}
+          pts={}
+          for ident,rows in audited.items():
+              assert rows and ident not in status
+              p=rows[0]['place']
+              owner='s'+str(math.floor(p['lat']*4))+'_'+str(math.floor(p['lon']*4))
+              assert owner==outside[ident] and owner in plan['empty']
+              assert all(r['owner']==owner and r['listedEmpty'] and r['place']['lat']==p['lat'] and r['place']['lon']==p['lon'] for r in rows)
+              pts[ident]=(p,Point(p['lon'],p['lat']))
+          with gzip.open('/tmp/communes.geojson.gz','rt') as f:
+              geo=json.load(f)
+          assert geo['type']=='FeatureCollection' and len(geo['features'])>=34788
+          hits={ident:[] for ident in pts}
+          for feature in geo['features']:
+              geom=shape(feature['geometry'])
+              for ident,(p,pt) in pts.items():
+                  w,s,e,n=geom.bounds
+                  if w<=pt.x<=e and s<=pt.y<=n and geom.covers(pt):
+                      hits[ident].append(feature.get('properties',{}))
+          assert not any(hits.values()),hits
+          excluded={ident:{'name':p['n'],'lat':p['lat'],'lon':p['lon'],'owner':outside[ident],'reason':'outside official French commune coverage','catalogueRetained':True} for ident,(p,pt) in pts.items()}
+          result={**actual,'status':'national-inventory-scope-verified-not-live','sourceRun':49305339550,'catalogueCommit':CATALOGUE,'sourceSha256':SOURCE,'geometrySha256':'0a315fa7707bd66c779e703a2de2d5ab88e53303df02e1aabde5071f7230a362','shards':428,'packs':1594,'catalogueSummitsIncludingOutside':len(status)+len(excluded),'excludedOutsideFrance':excluded,'unexplainedOutsideOwners':{},'remainingAltitudeMissing':[k for k,v in status.items() if v=='altitude-missing'],'provisionalCopernicus':hybrid['decisions']['glo30-provisional'],'frontierCertificationPending':True,'appQualificationPending':True,'publication':False}
+          pathlib.Path('/tmp/scope/report.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+          print('CW5_SCOPE_VERIFIED',json.dumps(result,ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-scope-verification-not-live
+          path: /tmp/scope
+          if-no-files-found: warn
+          retention-days: 30
