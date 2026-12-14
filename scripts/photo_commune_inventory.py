@@ -28,6 +28,7 @@ def main():
     a=argparse.ArgumentParser()
     for x in ("pilot","expanded","output"):a.add_argument("--"+x,type=pathlib.Path,required=True)
     a.add_argument("--max-batches",type=int,default=30)
+    a.add_argument("--resume",type=pathlib.Path)
     args=a.parse_args()
     if not 1<=args.max_batches<=30:raise ValueError("Bounded audit budget")
     args.output.mkdir(parents=True,exist_ok=True)
@@ -36,6 +37,15 @@ def main():
     bycode=municipalities(data)
     if len(bycode)!=34746:raise ValueError("Wrong census")
     previous=load_previous([args.pilot,args.expanded],bycode)
+    if args.resume:
+        prior=json.loads((args.resume/"summary.json").read_text())
+        rows=json.loads((args.resume/"records.json").read_text())
+        if len(rows)!=prior["inventory_count"] or len({r["code"] for r in rows})!=len(rows):raise ValueError("Invalid checkpoint")
+        saved={r["code"]:r for r in rows}
+        if any(saved.get(code)!=r for code,r in previous.items()):raise ValueError("Prior sample changed")
+        if any(code not in bycode or r["name"]!=bycode[code]["name"] for code,r in saved.items()):raise ValueError("Checkpoint identity mismatch")
+        if sum(bool(r.get("photo")) for r in rows)!=226:raise ValueError("Prior photos changed")
+        previous=saved
     remaining=sorted(set(bycode)-set(previous))
     results=dict(previous);errors=[];hashes=[]
     checkpoint=args.output/"records.json"
@@ -54,7 +64,7 @@ def main():
         except (OSError,ValueError,RuntimeError) as e:
             errors.append({"offset":offset,"error":str(e)[:250]});break
         time.sleep(3)
-    report={"scope":"bounded national reference inventory first tranche","official_communes":len(bycode),"previous_sample_preserved":len(previous),
+    report={"scope":"bounded national reference inventory cumulative","official_communes":len(bycode),"previous_sample_preserved":240,"previous_inventory_preserved":len(previous),"geo_response_sha256":GEO_SHA,
             "inventory_count":len(results),"not_yet_scanned":len(bycode)-len(results),
             "status_counts":dict(collections.Counter(r["status"] for r in results.values())),
             "new_references_only":sum(r["status"]=="p18_candidate" for r in results.values()),
