@@ -13,6 +13,11 @@ class CategoryPreviewTests(unittest.TestCase):
         self.assertEqual(languages(5,["frwiki","cebwiki","warwiki"]),(3,5,"observed_exclusion"))
         self.assertEqual(languages(0,None),(0,0,"zero_stored"))
         self.assertEqual(languages(1,None),(0,1,"unverified_lower_bound"))
+    def test_actual_snapshot_counts_not_historical_estimate(self):
+        self.assertEqual(languages(20,["frwiki","enwiki","cebwiki"],exact=True),(2,2,"snapshot_verified"))
+        self.assertEqual(languages(0,["frwiki","enwiki"],exact=True),(2,2,"snapshot_verified"))
+        self.assertEqual(languages(7,[],exact=True),(0,0,"snapshot_verified"))
+        self.assertEqual(languages(7,None,exact=True),(5,7,"unverified_lower_bound"))
     def test_ceil_minimum(self):
         self.assertEqual(quota(1000,25),25)
         self.assertEqual(quota(1001,25),26)
