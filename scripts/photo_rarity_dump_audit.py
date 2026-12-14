@@ -17,24 +17,55 @@ VALUE=rb"(?:_binary\s*)?(?:'(?:[^'\\]|\\.)*'|0x[0-9A-Fa-f]+)"
 ROW=re.compile(rb"\(\s*(\d+)\s*,\s*(\d+)\s*,\s*("+VALUE+rb")\s*,\s*"+VALUE+rb"\s*\)",re.I)
 SEP=re.compile(rb"\s*,\s*")
 END=re.compile(rb"\s*;\s*$")
-def parse_insert(line):
-    head=INSERT.match(line)
-    if not head:raise ValueError("unexpected insert prefix: "+repr(line[:160]))
+def validate_head(head):
     if head[1] is not None:
         columns=tuple(x.strip().strip(b"\x60") for x in head[1].split(b","))
         if columns!=FIELDS:raise ValueError("Unexpected explicit column order: "+repr(columns))
-    pos=head.end()
-    while True:
-        m=ROW.match(line,pos)
-        if not m:raise ValueError("unparsed SQL tuple at byte "+str(pos)+": "+repr(line[pos:pos+160]))
-        yield int(m[2]),m[3]
-        pos=m.end()
-        sep=SEP.match(line,pos)
-        if sep:
-            pos=sep.end()
-        elif END.match(line,pos):
-            return
-        else:raise ValueError("unparsed SQL separator at byte "+str(pos)+": "+repr(line[pos:pos+120]))
+
+class InsertStream:
+    """Consume tuples incrementally, allowing line breaks anywhere in SQL."""
+    def __init__(self):
+        self.tail=b""
+        self.state="row"
+        self.done=False
+    def feed(self,data):
+        if self.done:raise ValueError("Already completed INSERT")
+        data=self.tail+data
+        self.tail=b""
+        pos=0
+        n=len(data)
+        while pos<n:
+            while pos<n and data[pos] in b" \t\r\n":pos+=1
+            if pos==n:return
+            if self.state=="row":
+                m=ROW.match(data,pos)
+                if not m:
+                    if data[pos:pos+1]!=b"(":
+                        raise ValueError("Expected tuple: "+repr(data[pos:pos+160]))
+                    self.tail=data[pos:]
+                    if len(self.tail)>1048576:raise ValueError("Invalid or oversized tuple: "+repr(self.tail[:160]))
+                    return
+                pos=m.end()
+                self.state="separator"
+                yield int(m[2]),m[3]
+            else:
+                token=data[pos:pos+1]
+                pos+=1
+                if token==b",":
+                    self.state="row"
+                elif token==b";":
+                    if data[pos:].strip():raise ValueError("Unexpected bytes after INSERT: "+repr(data[pos:pos+160]))
+                    self.done=True
+                    return
+                else:raise ValueError("Expected SQL comma or semicolon: "+repr(data[pos-1:pos+160]))
+
+def parse_insert(line):
+    head=INSERT.match(line)
+    if not head:raise ValueError("unexpected insert prefix: "+repr(line[:160]))
+    validate_head(head)
+    stream=InsertStream()
+    yield from stream.feed(line[head.end():])
+    if not stream.done:raise ValueError("Incomplete SQL INSERT")
 
 def decode_site(value):
     value=re.sub(rb"^_binary\s*",b"",value,flags=re.I)
@@ -45,29 +76,45 @@ def decode_site(value):
 
 def scan(lines,targets,progress=False,preflight=False):
     found=collections.defaultdict(set);schema=[];rows=0;in_schema=False;footer=False;inserts=0
+    stream=None
+    next_progress=1000000
     for line in lines:
-        if CREATE.match(line):
-            in_schema=True
-        elif in_schema:
-            field=re.match(rb"\s+\x60([^\x60]+)\x60\s",line)
-            if field:schema.append(field[1])
-            if line.lstrip().startswith(b")"):in_schema=False
-        if INSERT.match(line):
-            if tuple(schema)!=FIELDS:raise ValueError("Unexpected SQL table schema: "+str(schema))
-            inserts+=1
-            if inserts==1:print("DUMP_REAL_INSERT_PREFIX",repr(line[:160]),flush=True)
-            for number,site in parse_insert(line):
-                rows+=1
-                if number in targets or preflight:
-                    decoded=decode_site(site)
-                    if number in targets:found[number].add(decoded)
+        if stream is None:
+            if CREATE.match(line):
+                in_schema=True
+            elif in_schema:
+                field=re.match(rb"\s+\x60([^\x60]+)\x60\s",line)
+                if field:schema.append(field[1])
+                if line.lstrip().startswith(b")"):in_schema=False
+            head=INSERT.match(line)
+            if head:
+                if tuple(schema)!=FIELDS:raise ValueError("Unexpected SQL table schema: "+str(schema))
+                validate_head(head)
+                inserts+=1
+                if inserts==1:print("DUMP_INSERT_HEADER",repr(line[:160]),flush=True)
+                stream=InsertStream()
+                line=line[head.end():]
+            else:
+                if re.match(rb"^\s*INSERT\b",line,re.I):raise ValueError("Unexpected SQL insert format: "+repr(line[:200]))
+                if line.startswith(b"-- Dump completed on"):footer=True
+                continue
+        for number,site in stream.feed(line):
+            rows+=1
+            if number in targets or preflight:
+                decoded=decode_site(site)
+                if number in targets:found[number].add(decoded)
+            if preflight and rows>=10000:
+                print("DUMP_PREFLIGHT_OK",inserts,rows,flush=True)
+                return found,rows
+        if stream.done:
+            stream=None
             if preflight and inserts>=3:
                 print("DUMP_PREFLIGHT_OK",inserts,rows,flush=True)
                 return found,rows
-            if progress and inserts%500==0:print("DUMP_PROGRESS",rows,len(found),"/",len(targets),flush=True)
-        elif re.match(rb"^\s*INSERT\b",line,re.I):
-            raise ValueError("Unexpected SQL insert format: "+repr(line[:200]))
-        if line.startswith(b"-- Dump completed on"):footer=True
+        if progress and rows>=next_progress:
+            print("DUMP_PROGRESS",rows,len(found),"/",len(targets),flush=True)
+            next_progress=((rows//1000000)+1)*1000000
+    if stream is not None:raise ValueError("Unexpected end inside SQL INSERT")
     if tuple(schema)!=FIELDS or not inserts or not footer:raise ValueError("Incomplete SQL dump or schema")
     return found,rows
 
