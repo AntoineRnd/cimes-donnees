@@ -2,7 +2,7 @@
 Use the official INSEE codes in bounded batches. Preserve tested selections.
 No images downloaded, no app/CW5 writes. Unresolved => illustration.
 """
-import argparse,collections,json,pathlib,time
+import argparse,collections,json,pathlib,time,urllib.error,datetime,email.utils
 from photo_commune_pilot import GEO,SPARQL,CODE,get,municipalities,candidates
 GEO_SHA="e4908650fa93b6ed7f3556e5733412438292e952cef1f79c348fba034db6b4d0"
 def batch_query(codes):
@@ -13,6 +13,29 @@ def batch_query(codes):
     rows=obj.get("results",{}).get("bindings")
     if not isinstance(rows,list):raise ValueError("Invalid Wikidata result")
     return rows,sha
+def retry_after_seconds(header,now=None):
+    """Honor both Retry-After formats. If unknown, use a conservative delay."""
+    if header:
+        try:return max(120,int(header))
+        except ValueError:
+            try:
+                dt=email.utils.parsedate_to_datetime(header)
+                if dt.tzinfo is None:dt=dt.replace(tzinfo=datetime.timezone.utc)
+                now=now or datetime.datetime.now(datetime.timezone.utc)
+                return max(120,int((dt-now).total_seconds())+1)
+            except (TypeError,ValueError,OverflowError):pass
+    return 300
+def paced_query(codes):
+    try:return batch_query(codes)
+    except urllib.error.HTTPError as e:
+        if e.code!=429:raise
+        delay=retry_after_seconds(e.headers.get("Retry-After") if e.headers else None)
+        # Never retry sooner than the service asks. Long waits are deferred
+        # to a later run instead of consuming the job or hammering the API.
+        if delay>600:raise
+        print("WIKIDATA_BACKOFF",delay,flush=True)
+        time.sleep(delay)
+        return batch_query(codes)
 def load_previous(paths,bycode):
     out={}
     for path in paths:
@@ -40,7 +63,7 @@ def main():
     if args.resume:
         prior=json.loads((args.resume/"summary.json").read_text())
         rows=json.loads((args.resume/"records.json").read_text())
-        if len(rows)!=prior["inventory_count"] or len({r["code"] for r in rows})!=len(rows):raise ValueError("Invalid checkpoint")
+        if prior.get("geo_response_sha256")!=GEO_SHA or len(rows)!=prior["inventory_count"] or len({r["code"] for r in rows})!=len(rows):raise ValueError("Invalid checkpoint")
         saved={r["code"]:r for r in rows}
         if any(saved.get(code)!=r for code,r in previous.items()):raise ValueError("Prior sample changed")
         if any(code not in bycode or r["name"]!=bycode[code]["name"] for code,r in saved.items()):raise ValueError("Checkpoint identity mismatch")
@@ -59,7 +82,7 @@ def main():
     for offset in range(0,min(len(remaining),160*args.max_batches),160):
         codes=remaining[offset:offset+160]
         try:
-            rows,sha=batch_query(codes);hashes.append(sha)
+            rows,sha=paced_query(codes);hashes.append(sha)
             for code in codes:
                 status,files=candidates(code,rows)
                 results[code]=dict(bycode[code],status=status,candidate_files=files,photo=None,
@@ -67,7 +90,7 @@ def main():
             save()
         except (OSError,ValueError,RuntimeError) as e:
             errors.append({"offset":offset,"error":str(e)[:250]});break
-        time.sleep(3)
+        time.sleep(15)
     report={"scope":"bounded national reference inventory cumulative","official_communes":len(bycode),"previous_sample_preserved":240,"previous_inventory_preserved":len(previous),"geo_response_sha256":GEO_SHA,
             "inventory_count":len(results),"not_yet_scanned":len(bycode)-len(results),
             "status_counts":dict(collections.Counter(r["status"] for r in results.values())),
