@@ -57,7 +57,12 @@ def main(a):
     ci,comm,ctiles,conf,invalid,cgeom=load_tiles(a.geo/"enrichi/atlas-communes","communes")
     ai,arr,atiles,aconf,ainvalid,ageom=load_tiles(a.geo/"enrichi/atlas-arrondissements","communes")
     assert len(comm)==ci["communes"]==34790 and len(arr)==ai["count"]==45
-    assert not set(comm)&set(arr)
+    overlap=sorted(set(comm)&set(arr))
+    overlap_details=[{"code":c,"communeName":comm[c]["name"],"arrondissementName":arr[c]["name"],"samePolygons":comm[c]["polygons"]==arr[c]["polygons"]} for c in overlap]
+    print("CIMES_AUDIT_DUPLICATE_CODES",json.dumps(overlap_details,ensure_ascii=False),flush=True)
+    (a.out/"duplicate-codes.json").write_text(json.dumps(overlap_details,ensure_ascii=False,indent=2))
+    # App merges the arrondissement entry over the commune entry, tile by tile.
+    # Shared IDs are legitimate inputs to this audit, not a reason to stop.
     official={};names={};badref=[]
     for ft in features(a.reference):
         props=ft["properties"];code=code_of(props)
@@ -69,7 +74,7 @@ def main(a):
         official[code]=g
     missing=sorted(set(comm)-set(official))
     name_diffs=[{"code":c,"cimes":r["name"],"reference":names[c]} for c,r in comm.items() if c in official and names[c] and norm(r["name"])!=norm(names[c])]
-    source_rows={**comm,**arr};appgeom={**cgeom,**ageom};appidx=Index(appgeom);refidx=Index(official);rawidx=Index(cgeom)
+    source_rows={**comm,**arr};appgeom={**cgeom,**ageom};appidx=Index(appgeom);refidx=Index(official);rawidx=Index(cgeom);arridx=Index(ageom)
     # Municipal arrondissement identities are separate; parent city comparison
     # maps them only for this audit, not for ownership in the app.
     def parent(c):
@@ -78,7 +83,11 @@ def main(a):
     def check(p,label,ident,expected=None):
         tile=h3.latlng_to_cell(p.y,p.x,5)
         members=(ctiles.get(tile,set())|atiles.get(tile,set()))-REPLACED
-        got=app_locate(p,members,source_rows,appidx)
+        # An arrondissement entry overrides a commune only if present in
+        # this particular tile. Replay exactly the app's per-tile merge.
+        am=atiles.get(tile,set())
+        cm=(ctiles.get(tile,set())-am)-REPLACED
+        got=sorted(app_locate(p,cm,comm,rawidx)+app_locate(p,am-REPLACED,arr,arridx))
         ref=refidx.matches(p)
         parents=sorted(set(parent(c) for c in got))
         bucket="same"
@@ -145,7 +154,7 @@ def main(a):
     print("CIMES_AUDIT_HEXES",len(cells),flush=True)
     # Detect physical overlap / gaps at app resolution via all tested points;
     # full topological overlay is a separate, more expensive qualification.
-    report={"status":"diagnostic-not-published","geoCommit":GEO,"catalogueCommit":CAT,"referenceSha256":sha(a.reference),"mairiesSha256":sha(a.mairies),"communes":len(comm),"arrondissements":len(arr),"referenceMatched":len(official),"missingReferenceCodes":missing,"nameDifferences":name_diffs,"conflictingCopies":conf+aconf,"invalidSourcePolygons":invalid+ainvalid,"invalidReferencePolygons":badref,"catalogueUniqueIdCoordinates":len(seen),"catalogueCategories":dict(categories),"mairiesChecked":mairie_count,"hexCentresChecked":len(cells),"metrics":{k:dict(v) for k,v in stats.items()},"affectedCommuneCounts":{k:len(v) for k,v in affected.items()},"witnesses":witnesses,"limitations":["Reference is simplified at 5m, not cadastral or GPS ground truth.","Four boundary samples per commune per resolution; not exhaustive H3 inventory.","Historical activity allocation and photo contents not independently verified.","Paris/Lyon/Marseille parent-level comparison only; arrondissement boundary precision separate."],"publication":False}
+    report={"status":"diagnostic-not-published","geoCommit":GEO,"catalogueCommit":CAT,"referenceSha256":sha(a.reference),"mairiesSha256":sha(a.mairies),"communes":len(comm),"arrondissements":len(arr),"referenceMatched":len(official),"missingReferenceCodes":missing,"nameDifferences":name_diffs,"duplicateCommuneArrondissementCodes":overlap_details,"conflictingCopies":conf+aconf,"invalidSourcePolygons":invalid+ainvalid,"invalidReferencePolygons":badref,"catalogueUniqueIdCoordinates":len(seen),"catalogueCategories":dict(categories),"mairiesChecked":mairie_count,"hexCentresChecked":len(cells),"metrics":{k:dict(v) for k,v in stats.items()},"affectedCommuneCounts":{k:len(v) for k,v in affected.items()},"witnesses":witnesses,"limitations":["Reference is simplified at 5m, not cadastral or GPS ground truth.","Four boundary samples per commune per resolution; not exhaustive H3 inventory.","Historical activity allocation and photo contents not independently verified.","Paris/Lyon/Marseille parent-level comparison only; arrondissement boundary precision separate."],"publication":False}
     (a.out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
     (a.out/"examples.json").write_text(json.dumps(examples,indent=2,ensure_ascii=False))
     (a.out/"affected-communes.json").write_text(json.dumps({k:sorted(v) for k,v in affected.items()},indent=2))
