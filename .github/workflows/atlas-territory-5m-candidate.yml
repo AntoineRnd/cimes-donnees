@@ -93,7 +93,9 @@ jobs:
         run: |
           set -euo pipefail
           cd /tmp/candidate
-          sha256sum -c archive.sha256
+          expected=$(awk 'NR==1 {print $1}' archive.sha256)
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          echo "$expected  territory-5m-candidate.tar.gz" | sha256sum -c -
           mkdir /tmp/validated-territory
           tar -xzf territory-5m-candidate.tar.gz -C /tmp/validated-territory
           python - <<'PY'
