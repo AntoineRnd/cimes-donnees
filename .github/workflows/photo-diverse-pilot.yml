@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: photo-diverse-pilot-${{ github.ref }}
+  group: photo-national-pilot-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   audit:
@@ -27,7 +27,7 @@ jobs:
           python -m unittest discover -s scripts -p test_photo_quality.py -v
       - name: Audit de 24 lieux diversifies
         run: |
-          python scripts/photo_audit.py --region rhone-alpes --diverse --limit 24
+          python scripts/photo_audit.py --region rhone-alpes --diverse --limit 24 --direct-category
           python scripts/photo_quality.py --limit 80
       - uses: actions/upload-artifact@v4
         if: success()
