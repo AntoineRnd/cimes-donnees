@@ -1,0 +1,87 @@
+name: PHOTO - simulation rarete par categorie
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-rarity-category-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/rarete/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 07fcde7e0648026a002ec5dbfb2a60037d378eff
+          path: qualified-code
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow 'h3>=4,<5' 'shapely>=2,<3'
+      - name: Regression tests
+        run: |
+          python -m py_compile scripts/photo_rarity_category_preview.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-minimal-not-live
+          run-id: 49248423874
+          github-token: ${{ github.token }}
+          path: /tmp/minimal
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-wikidata-national-direct-not-live
+          run-id: 49168471407
+          github-token: ${{ github.token }}
+          path: /tmp/direct
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-two-levers-lakes-not-live
+          run-id: 49264087480
+          github-token: ${{ github.token }}
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-photo-simulation-not-live
+          run-id: 49239046199
+          github-token: ${{ github.token }}
+          path: /tmp/previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-diagnostic-not-live
+          run-id: 49268343736
+          github-token: ${{ github.token }}
+          path: /tmp/diagnostic
+      - name: National category-minimum simulation and geolocated export
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          test "$(git -C qualified-code rev-parse HEAD)" = 07fcde7e0648026a002ec5dbfb2a60037d378eff
+          python -u scripts/photo_rarity_category_preview.py --atlas-root atlas-pinned --qualified-scripts qualified-code/scripts --minimal /tmp/minimal --direct /tmp/direct --candidate /tmp/candidate --previous /tmp/previous --diagnostic /tmp/diagnostic --output rarity-category-preview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-category-preview-not-live
+          path: rarity-category-preview/
+          if-no-files-found: warn
