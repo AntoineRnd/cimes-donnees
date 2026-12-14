@@ -1,5 +1,5 @@
-import unittest
-from story_merimee_enrichment import distinct,fields,parse_point,period,match,norm
+import unittest,io,csv
+from story_merimee_enrichment import distinct,fields,parse_point,period,match,norm,detect_schema
 class MerimeeTests(unittest.TestCase):
     def setUp(self):
         self.p={"n":"Église Saint-Martin","c":"eglise","lat":45.0,"lon":4.0}
@@ -20,6 +20,20 @@ class MerimeeTests(unittest.TestCase):
         self.assertEqual(norm("Château d’Œuilly"),norm("Chateau d'Oeuilly"))
         m=fields(["Reference","Titre_editorial_de_la_notice","Denomination_de_l_edifice","coordonnees_au_format_WGS84","Historique","Siecle_de_la_campagne_principale_de_construction"])
         self.assertEqual(m["deno"],"Denomination_de_l_edifice")
+    def test_delimiter_detected_from_header_not_long_multiline_prose(self):
+        headers=["Reference","Titre éditorial de la notice","Dénomination de l’édifice","Coordonnées au format WGS84","Historique","Siècle de la campagne principale de construction"]
+        for sep in (";",",","\t"):
+            f=io.StringIO()
+            w=csv.writer(f,delimiter=sep)
+            w.writerow(headers)
+            w.writerow(["PA00123456","Église Saint-Martin","église","45,4",("Un texte; avec virgules, et\n des retours à la ligne. "*2000),"XVIIe siècle"])
+            f.seek(0)
+            delimiter,mapping=detect_schema(f)
+            self.assertEqual(delimiter,sep)
+            self.assertEqual(mapping["history"],"Historique")
+            self.assertEqual(f.tell(),0)
+        with self.assertRaises(ValueError):
+            detect_schema(io.StringIO("invalid;header\n"))
     def test_schema_and_period(self):
         m=fields(["Reference","Titre éditorial de la notice","Dénomination de l’édifice","Coordonnées au format WGS84","Historique","Siècle de la campagne principale de construction"])
         self.assertEqual(m["ref"],"Reference")
