@@ -1,4 +1,4 @@
-name: PHOTO - inventaire communal national tranche 3
+name: PHOTO - inventaire communal national complet
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -15,7 +15,7 @@ jobs:
   audit:
     if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,11 +39,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: commune-reference-inventory-not-live
-          run-id: 49304208186
+          run-id: 49306268474
           github-token: ${{ github.token }}
           path: /tmp/communes-prior
-      - name: Inventory 4800 additional INSEE codes
-        run: python scripts/photo_commune_inventory.py --pilot /tmp/communes-pilot --expanded /tmp/communes-expanded --output commune-inventory --resume /tmp/communes-prior
+      - name: Inventory all remaining INSEE codes
+        run: python scripts/photo_commune_inventory.py --pilot /tmp/communes-pilot --expanded /tmp/communes-expanded --output commune-inventory --resume /tmp/communes-prior --max-batches 150
       - uses: actions/upload-artifact@v4
         if: always()
         with:
