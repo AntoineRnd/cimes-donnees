@@ -1,0 +1,114 @@
+{
+  "version": "CIMES-rarete-2026-12-14-v1",
+  "status": "frozen-not-deployed",
+  "atlas_commit": "f286448a96c1d44420cbfac1b6139e38d3b81b06",
+  "source": {
+    "run_id": 49283295102,
+    "artifact_id": 16749216812,
+    "artifact_name": "rarity-snapshot-replay-not-live",
+    "file": "candidate-not-live.json",
+    "canonical_json_sha256": "906da2e4e37cebc222868fe43bf427b0e02b3815fa6ea84ffd6f41dc63b1ae07"
+  },
+  "canonical_json_digest_definition": "SHA256 UTF-8 json.dumps(map, sort_keys=True, separators=(',', ':'), ensure_ascii=False)",
+  "frozen_registry_sha256": "6ac6fb55395d3ad23cd529bc448fe12dfcec8fdd34c1a7e431c67b8f45ab2db4",
+  "named_cards": 181727,
+  "all_canonical": 185285,
+  "counts": {
+    "exceptionnelle": 3532,
+    "remarquable": 56086,
+    "classique": 122109
+  },
+  "manual_holds": [
+    "n6587030338",
+    "n9533534653",
+    "n4941773941",
+    "n1746677987",
+    "n5489056983",
+    "a395127034",
+    "w61995842",
+    "n4396777158"
+  ],
+  "manual_holds_expected_before": "exceptionnelle",
+  "manual_holds_after": "remarquable",
+  "identity": {
+    "qualified_consolidation_run_id": 49169713522,
+    "artifact_id": 16700045332,
+    "aliases_file": "consolidated/summit-aliases.json",
+    "overrides_file": "consolidated/canonical-summit-overrides.json",
+    "isolation_run_id": 49167670420,
+    "isolation_artifact_id": 16697953553,
+    "border_run_id": 49168404243,
+    "border_artifact_id": 16699103419
+  },
+  "summit_score_traceability": {
+    "status": "qualification evidence recovered; final full export pending",
+    "variant": "iso10_2km_250m",
+    "combined_mh_isolation_cap": 1.5,
+    "notes": "Keep historical qualified score distinct from new snapshot score. For consolidated summits use merge-audit; for cross-border cases use conservativeDominance. Missing isolation evidence is not fabricated. No tier changes.",
+    "nine_below_3_review": [
+      [
+        "n1551866043",
+        "Lachens",
+        1.5,
+        4.5
+      ],
+      [
+        "n190684419",
+        "Hohneck",
+        1.5,
+        4.404
+      ],
+      [
+        "n2384585805",
+        "Dôme de Barrot",
+        1.5,
+        4.292
+      ],
+      [
+        "n26862586",
+        "Blayeul",
+        1.5,
+        4.292
+      ],
+      [
+        "n26863723",
+        "Mont Colombis",
+        1.5,
+        4.292
+      ],
+      [
+        "n26864237",
+        "Pic de Nore",
+        1.5,
+        4.35
+      ],
+      [
+        "n26864745",
+        "Sommet de la Bernarde",
+        1.5,
+        4.292
+      ],
+      [
+        "n2874397815",
+        "Les Valadous",
+        1.5,
+        4.292
+      ],
+      [
+        "n3710570432",
+        "Puig Neulós",
+        1.5,
+        4.404
+      ]
+    ]
+  },
+  "cw5_integration_gates": [
+    "Require a completed and qualified national CW5 catalogue with pinned source manifest.",
+    "Reconstruct the frozen map from the pinned replay artifact and exactly eight holds; verify both digests and tier totals.",
+    "Reconcile canonical IDs and all 14 legacy summit aliases. Report missing, retired, new, duplicate and conflicting IDs explicitly; do not silently drop or reclassify them.",
+    "Preserve earned-card tiers and legacy IDs; no automatic recalculation or demotion.",
+    "Package matched registry and catalogue as a versioned pair. Complete client compatibility and regression checks before enabling or publishing.",
+    "Future promotions require a dated reviewed registry version; do not use category quotas to rerank the frozen catalogue."
+  ],
+  "deployment": false
+}
