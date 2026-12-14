@@ -1,4 +1,4 @@
-name: HISTOIRE - couverture patrimoine materiel et nature facultative
+name: HISTOIRE - enrichissement remarquables et classiques
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -15,7 +15,7 @@ jobs:
   audit:
     if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,3 +61,11 @@ jobs:
           name: story-coverage-not-live
           path: story-audit/
           if-no-files-found: error
+      - name: Identify additional Mérimée historical source candidates
+        run: python scripts/story_merimee_enrichment.py --atlas-root atlas-pinned --coverage story-audit --csv /tmp/merimee.csv --output story-enrichment
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-enrichment-not-live
+          path: story-enrichment/
+          if-no-files-found: warn
