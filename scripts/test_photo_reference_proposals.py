@@ -38,6 +38,16 @@ class ReferenceTests(unittest.TestCase):
         e,p,page=example()
         page["imageinfo"][0]["extmetadata"]["LicenseUrl"]=field("https://creativecommons.org/licenses/by-nc/4.0/")
         self.assertEqual(assess(e,p,page,{})["status"],"hold")
+    def test_localized_cc0_deed(self):
+        e,p,page=example()
+        md=page["imageinfo"][0]["extmetadata"]
+        md["LicenseShortName"]=field("CC0")
+        md["LicenseUrl"]=field("http://creativecommons.org/publicdomain/zero/1.0/deed.en")
+        self.assertEqual(assess(e,p,page,{})["status"],"reference_proposal")
+    def test_localized_wrong_license_still_blocked(self):
+        e,p,page=example()
+        page["imageinfo"][0]["extmetadata"]["LicenseUrl"]=field("https://creativecommons.org/licenses/by-nc/4.0/deed.fr")
+        self.assertEqual(assess(e,p,page,{})["status"],"hold")
     def test_changed_catalogue_name(self):
         e,p,page=example()
         p["n"]="Autre Tour"
