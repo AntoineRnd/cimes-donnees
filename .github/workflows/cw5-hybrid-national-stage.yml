@@ -55,7 +55,9 @@ jobs:
       - id: plan
         run: |
           python scripts/cw5_national_staged_batches.py plan --root /tmp/frozen > /tmp/matrix.json
-          echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          jq -c '{include: [.include[] | select(.id != "r20_4-1")]}' /tmp/matrix.json > /tmp/remaining.json
+          test "$(jq '.include | length' /tmp/remaining.json)" -eq 118
+          echo "matrix=$(cat /tmp/remaining.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: CW5-hybrid-frozen-inputs
@@ -64,8 +66,60 @@ jobs:
         with:
           name: CW5-hybrid-verified-IGN-cache
           path: /tmp/ign
-  build:
+  smoke:
     needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GROUP: r20_4-1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-hybrid-verified-IGN-cache
+          path: /tmp/ign
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49271099135
+          github-token: ${{ github.token }}
+          name: CW5-national-GLO30-candidate-cache-not-certified
+          path: /tmp/candidate
+      - name: Reuse authenticated demand and stage hybrid graph offline
+        run: |
+          set -euo pipefail
+          gh run download 49223059150 -n "CW5-national-demand-$GROUP" -D /tmp/demand
+          python -u scripts/cw5_hybrid_national_stage.py build --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --group "$GROUP" --candidate /tmp/candidate/candidate.sqlite --ign /tmp/ign/ign.sqlite --demand /tmp/demand --out /tmp/cw5/built
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-hybrid-built-r20_4-1
+          path: /tmp/cw5/built
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+  build:
+    needs: [prepare,smoke]
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -121,7 +175,7 @@ jobs:
           overwrite: true
           retention-days: 30
   inventory:
-    needs: [prepare,build]
+    needs: [prepare,smoke,build]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
