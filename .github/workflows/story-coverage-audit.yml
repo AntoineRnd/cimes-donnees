@@ -1,4 +1,4 @@
-name: HISTOIRE - enrichissement Merimee export structure Parquet
+name: HISTOIRE - variantes Merimee et vocables
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -70,4 +70,18 @@ jobs:
         with:
           name: story-enrichment-not-live
           path: story-enrichment/
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-enrichment-not-live
+          run-id: 49294865400
+          github-token: ${{ github.token }}
+          path: /tmp/story-baseline
+      - name: Additional conservative identity matches
+        run: python scripts/story_merimee_variants.py --atlas-root atlas-pinned --coverage story-audit --baseline /tmp/story-baseline --parquet /tmp/merimee-variants.parquet --output story-variants
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-variants-not-live
+          path: story-variants/
           if-no-files-found: warn
