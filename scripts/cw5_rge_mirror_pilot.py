@@ -28,14 +28,27 @@ def main(a):
     tiles=a.work/"tiles";tiles.mkdir()
     for name,size in FILES.items():
         started=time.monotonic();md5=hashlib.md5();sha=hashlib.sha256();n=0;archive=a.work/name
+        # Directory listing sizes were not independently verified. The published
+        # exact MD5 remains mandatory; also verify the HTTP length when supplied.
+        cap=100_000_000
         with get(BASE+name) as src,archive.open("wb") as dst:
+            length=src.headers.get("Content-Length")
+            content_type=src.headers.get("Content-Type","")
+            if length is not None:
+                length=int(length)
+                assert 0<length<=cap,"Invalid or oversized HTTP content length"
             while True:
                 b=src.read(1024*1024)
                 if not b:break
                 n+=len(b)
-                assert n<=size,"Archive size exceeds listing"
+                assert n<=cap,"Archive exceeds bounded pilot cap"
                 dst.write(b);md5.update(b);sha.update(b)
-        assert n==size and md5.hexdigest()==digests[name],"Archive integrity mismatch"
+        check={"name":name,"listingBytesUnverified":size,"httpBytes":length,"receivedBytes":n,"expectedMD5":digests[name],"actualMD5":md5.hexdigest(),"sha256":sha.hexdigest(),"contentType":content_type}
+        print("CW5_MIRROR_INTEGRITY",json.dumps(check),flush=True)
+        report.setdefault("integrityChecks",[]).append(check);save()
+        assert length is None or n==length,"Incomplete HTTP transfer"
+        assert md5.hexdigest()==digests[name],"Published MD5 mismatch"
+        with archive.open("rb") as f:assert f.read(6)==b"7z\xbc\xaf\x27\x1c","Not a 7z archive"
         target=tiles/name;target.mkdir()
         subprocess.run(["7z","x","-y","-r","-o"+str(target),str(archive),"*.asc"],check=True,stdout=subprocess.DEVNULL)
         row={"name":name,"edition":"2020-07-30","bytes":n,"md5":md5.hexdigest(),"sha256":sha.hexdigest(),"seconds":round(time.monotonic()-started,2)}
