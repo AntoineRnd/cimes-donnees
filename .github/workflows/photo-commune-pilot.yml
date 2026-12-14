@@ -1,4 +1,4 @@
-name: PHOTO - pilote cartes communales
+name: PHOTO - cartes communales échantillon élargi
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -14,7 +14,7 @@ jobs:
   audit:
     if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,11 +23,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s scripts -p 'test_photo_commune_pilot.py' -v
-      - name: Audit 48 commune photo references
-        run: python scripts/photo_commune_pilot.py --output commune-photo-pilot
+      - name: Audit 192 additional commune photo references
+        run: python scripts/photo_commune_pilot.py --output commune-photo-pilot --per-band 48 --skip 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: commune-photo-pilot-not-live
+          name: commune-photo-expanded-not-live
           path: commune-photo-pilot/
           if-no-files-found: warn
