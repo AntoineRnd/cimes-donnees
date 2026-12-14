@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-14",
+  "preview_digest": "0a851fd4510d82c1e8efea61bf031d9a1d97df5abfde7f16dfa7331f18a532d8",
+  "status": "manual-public-page-snapshot-not-live-api",
+  "threshold": 4.25,
+  "excluded": [
+    "cebwiki",
+    "warwiki"
+  ],
+  "all_pass": true,
+  "witnesses": [
+    {
+      "qid": "Q187840",
+      "name": "Opéra Garnier",
+      "total_wikipedia": 61,
+      "excluded_editions": [],
+      "filtered_wikipedia": 61,
+      "base_with_non_wikipedia_bonuses": 2,
+      "score": 4.977,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q187840&oldid=2574066595",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q23426",
+      "name": "Lac du Bourget",
+      "total_wikipedia": 35,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 34,
+      "base_with_non_wikipedia_bonuses": 2,
+      "score": 4.565,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q23426&oldid=2575192555",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q576704",
+      "name": "Lac d'Annecy",
+      "total_wikipedia": 33,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 32,
+      "base_with_non_wikipedia_bonuses": 2,
+      "score": 4.522,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q576704&oldid=2531881698",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q2227821",
+      "name": "Saut du Doubs",
+      "total_wikipedia": 4,
+      "excluded_editions": [],
+      "filtered_wikipedia": 4,
+      "base_with_non_wikipedia_bonuses": 3.5,
+      "score": 4.661,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/wiki/Q2227821",
+      "indexed_page_age_reported": "9 months ago"
+    },
+    {
+      "qid": "Q2940850",
+      "name": "Cascade de Sillans",
+      "total_wikipedia": 3,
+      "excluded_editions": [],
+      "filtered_wikipedia": 3,
+      "base_with_non_wikipedia_bonuses": 3.5,
+      "score": 4.5,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q2940850&oldid=2369805373",
+      "indexed_page_age_reported": "9 months ago"
+    },
+    {
+      "qid": "Q1500472",
+      "name": "Pointe du Raz",
+      "total_wikipedia": 16,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 15,
+      "base_with_non_wikipedia_bonuses": 2.5,
+      "score": 4.5,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/wiki/Q1500472",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q1540116",
+      "name": "Gouffre de Padirac",
+      "total_wikipedia": 15,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 14,
+      "base_with_non_wikipedia_bonuses": 2.5,
+      "score": 4.453,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q1540116&oldid=2517371410",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q732143",
+      "name": "Col du Galibier",
+      "total_wikipedia": 27,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 26,
+      "base_with_non_wikipedia_bonuses": 2,
+      "score": 4.377,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q732143&oldid=2522210220",
+      "indexed_page_age_reported": "today"
+    },
+    {
+      "qid": "Q1034143",
+      "name": "Cap Blanc-Nez",
+      "total_wikipedia": 14,
+      "excluded_editions": [
+        "cebwiki"
+      ],
+      "filtered_wikipedia": 13,
+      "base_with_non_wikipedia_bonuses": 2.5,
+      "score": 4.404,
+      "frwiki": true,
+      "source": "https://www.wikidata.org/w/index.php?title=Q1034143&oldid=2553025459",
+      "indexed_page_age_reported": "today"
+    }
+  ],
+  "limitations": [
+    "Observed public Wikidata Wikipedia sitelink sections, some from cached indexed pages. Not a current wbgetentities response.",
+    "Do not treat as completion of the national boundary audit or as release approval.",
+    "No tier changes."
+  ]
+}
