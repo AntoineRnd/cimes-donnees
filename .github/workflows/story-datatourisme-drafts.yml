@@ -1,0 +1,52 @@
+name: HISTOIRE - revalidation des notices DATAtourisme
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/story-datatourisme-drafts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/rarete/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_story*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: story-consolidated-not-live
+          run-id: 49301120982
+          github-token: ${{ github.token }}
+          path: /tmp/story-consolidated
+      - name: Revalidate known tourism descriptions
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          python scripts/story_datatourisme_drafts.py --atlas-root atlas-pinned --consolidated /tmp/story-consolidated --csv /tmp/datatourisme-pinned.csv --output story-datatourisme-drafts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story-datatourisme-drafts-not-live
+          path: story-datatourisme-drafts/
+          if-no-files-found: warn
