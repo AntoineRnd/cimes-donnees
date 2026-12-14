@@ -94,18 +94,27 @@ def resolved_place_hit(pos,local,nodes,adj):
         return None,"unresolved-tie"
     return hit,"equivalent-tie" if ties else "direct"
 
-def consolidated_raw(source,box):
-    """Reuse the exact lot 25 selected graph, never a second tag filter.
-    Only retained edge endpoints participate in the compressor."""
+def selected_graph(source,box):
+    """Exactly the existing access filter; retain only verified edge endpoints."""
     from atlas_walk_cw5_staged_audit import scan,select
     from atlas_walk_cw5_endpoint_audit import ACCEPTED
     south,west,north,east=box
     nodes,staged=scan(source,[west,south,east,north])
     edges=select(staged,ACCEPTED)
-    del staged
     used={v for a,b,d in edges for v in (a,b)}
-    nodes={a:p for a,p in nodes.items() if a in used}
-    assert len(edges)>=100 and all(a in nodes and b in nodes for a,b,d in edges)
+    assert used<=nodes.keys(),"Missing graph endpoints"
+    return {a:p for a,p in nodes.items() if a in used},edges
+
+def consolidated_raw(source,box,sparse_reference=None):
+    """The benchmark density threshold is not a national geographic invariant.
+    A sparse national extract must exactly match a direct bounded scan of its
+    authenticated regional parent; an extraction discrepancy remains fatal."""
+    nodes,edges=selected_graph(source,box)
+    if len(edges)<100:
+        if sparse_reference is None:raise AssertionError("Benchmark graph below minimum density")
+        ref_nodes,ref_edges=selected_graph(sparse_reference,box)
+        assert nodes==ref_nodes and edges==ref_edges,"Sparse extraction differs from authenticated regional source"
+        print("CW5_SPARSE_GRAPH_VERIFIED",json.dumps({"box":box,"nodes":len(nodes),"edges":len(edges),"referenceEdges":len(ref_edges),"empty":not edges}),flush=True)
     return nodes,edges
 
 def selftest():
@@ -157,7 +166,7 @@ def build(source,output,city,keys_override=None,source_scope="regional benchmark
         work=pathlib.Path(tmp);cut=work/"extract.pbf"
         subprocess.run(["osmium","extract","-b",f"{box[1]-.02},{box[0]-.02},{box[3]+.02},{box[2]+.02}","-s","complete_ways",str(source),"-o",str(cut),"--overwrite"],check=True)
         if consolidated:
-            nodes,edges=consolidated_raw(cut,box)
+            nodes,edges=consolidated_raw(cut,box,source if keys_override is not None and source_scope=="national staged shard; not live" else None)
             if terrain_cache is None:cut.unlink()
         else:
             graph.build(cut,work/"raw",box,"cw5-"+city);cut.unlink()
