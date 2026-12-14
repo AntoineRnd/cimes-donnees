@@ -1,4 +1,4 @@
-name: PHOTO - controle hors ligne Wikidata et preflight reel
+name: PHOTO - audit SQL multiligne depuis cache
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -15,7 +15,7 @@ jobs:
   audit:
     if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
