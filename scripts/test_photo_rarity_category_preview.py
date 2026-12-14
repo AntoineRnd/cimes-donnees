@@ -1,5 +1,5 @@
 import unittest
-from photo_rarity_category_preview import category,languages,quota,fill,exceptional_eligible,remarkable_eligible,ELIGIBLE,MIN_CATEGORY
+from photo_rarity_category_preview import category,languages,quota,fill,exceptional_eligible,exceptional_percentile_eligible,remarkable_eligible,ELIGIBLE,MIN_CATEGORY
 def row(i,score=3,**kw):
     return {"id":i,"score":score,"languages_used":5,"photo":False,"category":"lac","generic":False,"protected_summit":False,"unnamed":False,"heritage_gate":False,"frwiki":None,**kw}
 class CategoryPreviewTests(unittest.TestCase):
@@ -60,4 +60,22 @@ class CategoryPreviewTests(unittest.TestCase):
         self.assertIn("lac",ELIGIBLE)
         self.assertNotIn("source",ELIGIBLE)
         self.assertNotIn("lavoir",ELIGIBLE)
+    def test_player_feedback_floors(self):
+        self.assertFalse(exceptional_percentile_eligible(row("x",2.999)))
+        self.assertTrue(exceptional_percentile_eligible(row("x",3.0)))
+        self.assertFalse(remarkable_eligible(row("x",0.999)))
+        self.assertTrue(remarkable_eligible(row("x",1.0)))
+    def test_excluded_public_spaces(self):
+        self.assertNotIn("place",ELIGIBLE)
+        for name in ("Square Sainte-Odile","Cours Cambronne","Place de la République","Le Square Montholon"):
+            self.assertFalse(exceptional_percentile_eligible({**row("x",4.0),"name":name}))
+        self.assertFalse(exceptional_percentile_eligible({**row("x",4.0),"category":"place"}))
+        self.assertTrue(exceptional_percentile_eligible({**row("x",4.0),"name":"Lac des Aigles"}))
+    def test_floor_no_backfill_below_minimum(self):
+        rows=[row("old",0),row("eligible",3),row("low",2.9)]
+        current={"old":"exceptionnelle","eligible":"remarquable","low":"remarquable"}
+        added,report=fill(rows,current,3,"exceptionnelle",exceptional_percentile_eligible,whole_score_groups=True)
+        self.assertEqual([r["id"] for r in added],["eligible"])
+        self.assertEqual(report["shortfall"],1)
+        self.assertEqual(current["old"],"exceptionnelle")
 if __name__=="__main__":unittest.main()
