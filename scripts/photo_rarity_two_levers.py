@@ -4,7 +4,7 @@ No publication, no change to the minimal castle tiers or qualified summit tiers.
 import argparse,collections,json,math,pathlib,re,sys,unicodedata
 from photo_priority_audit import load_registry,catalogue,canonicalize,rarity,has_photo,LEVELS,ATLAS,digest
 from photo_reference_proposals import distance_m,request,WIKIDATA
-from photo_national_batch import batches
+from photo_national_batch import batches,claims
 from photo_rarity_minimal import heritage
 MINIMAL="25c8c02062f66a06d691ed170b6708df8d93c3585237fa1cd0186895433bd08b"
 WIT={"Lac d'Annecy":"a4781067","Lac du Bourget":"a148891","Gouffre de Padirac":"w298347560","Col du Galibier":"n5541498001","Pointe du Raz":"n1690285339","Cascade de Sillans":"n1325415159","Opéra Garnier":"a109334912"}
@@ -20,12 +20,23 @@ def natural_increment(p):
     if c=="grotte" and re.search(r"\b(gouffre|aven)\b",n):return .5,"gouffre"
     if t=="cap":return .5,"cap_pointe"
     if c in ("site","curiosite","gorge") and p.get("f")=="nature" and re.search(r"\b(gorge|gorges|canyon)\b",n):return .5,"gorges"
-    # Area threshold and direct lake type are explicit proxies; no inference
-    # of natural origin from a photograph or name alone. Unknown origin remains
-    # flagged for review, not certified natural.
-    if c=="lac" and p.get("f")=="nature" and float(p.get("ha") or 0)>=100 and p.get("p31")=="Q23397" and not re.search(r"\b(barrage|retenue|reservoir|artificiel|artificielle|etang)\b",n):
-        return .5,"large_lake_natural_origin_review"
+    # Large reservoirs and natural lakes use the same area criterion.
+    # No guessed area or origin; lake identity comes from the corrected catalogue.
+    if c=="lac" and float(p.get("ha") or 0)>=100:
+        return .5,"large_lake_100ha"
     return 0,None
+# Wikidata P2046 area: hectare, square kilometre, square metre.
+AREA_UNITS={"Q35852":1.0,"Q712226":100.0,"Q25343":0.0001}
+def lake_area_ha(entity):
+    values=[]
+    for value in claims(entity,"P2046"):
+        if not isinstance(value,dict):continue
+        unit=str(value.get("unit","")).rsplit("/",1)[-1]
+        try:amount=float(value.get("amount",0))*AREA_UNITS[unit]
+        except (KeyError,ValueError,TypeError):continue
+        if math.isfinite(amount) and amount>0:values.append(amount)
+    # Conflicting values are not silently maximised. Use the smallest reported area.
+    return min(values,default=None)
 def proposal(p,old,old_score,generic,is_summit):
     if old==2 or is_summit or p.get("unnamed") or generic or not (p.get("n") or "").strip() or p.get("c")=="chateau" or p.get("t2") in ("chateau","manoir","hotel_particulier"):
         return old_score,[],False
@@ -62,19 +73,36 @@ def main():
     scored,type_base,bonus,_=historical_scores(source,base)
     raw,regions,conflicts=catalogue(args.atlas_root/"enrichi")
     if conflicts:raise ValueError("Catalogue conflicts")
+    # Only lakes that could cross the unchanged threshold with the +0.5
+    # bonus need extra area evidence. Never promote on a name alone.
+    canonical=list(canonicalize(raw,regions,aliases,overrides,True))
+    lake_qids=set()
+    for i,p,ids,rs in canonical:
+        if p.get("c")!="lac" or i in reject or not p.get("wd") or float(p.get("ha") or 0)>0 or mini.get(i)=="exceptionnelle":continue
+        score=type_base(p)+bonus(p)+memorial_bonus(p,type_base)+wiki_increment(p.get("sl"))
+        if score+.5>=4.25:lake_qids.add(p["wd"])
+    lake_area={};area_failures=[]
+    for part in batches(sorted(lake_qids),40):
+        try:
+            d=request(WIKIDATA,{"action":"wbgetentities","ids":"|".join(part),"props":"claims","format":"json"})
+            for q in part:
+                lake_area[q]=lake_area_ha(d.get("entities",{}).get(q,{}))
+        except (OSError,ValueError,RuntimeError) as e:
+            area_failures.append({"qids":part,"error":str(e)[:200]})
     rows=[];query=set()
-    for i,p,ids,rs in canonicalize(raw,regions,aliases,overrides,True):
+    for i,p,ids,rs in canonical:
         old=LEVELS.index(mini.get(i,"classique"))
         v=dict(p)
         if i in REVIEW_TYPES:v["c"],v["t2"]=REVIEW_TYPES[i]
         if i in reject:v.update(sl=0,wd=None,wp=None,wikipedia=None)
+        if v.get("c")=="lac" and not float(v.get("ha") or 0) and lake_area.get(v.get("wd")) is not None:v["ha"]=lake_area[v["wd"]]
         is_summit=summit(v) or i in overrides
         score=round(type_base(v)+bonus(v)+memorial_bonus(v,type_base),3)
         new,reasons,eligible=proposal(v,old,score,scored.get(i,{}).get("gen",False) or bool(GEN_ALL.fullmatch((v.get("n") or "").strip())),is_summit)
         if eligible and heritage(v,is_summit) and v.get("wd") and v["wd"] not in fr:query.add(v["wd"])
         rows.append((i,p,v,old,is_summit,score,new,reasons,eligible))
     if len(rows)!=185285:raise ValueError("Wrong catalogue size")
-    failures=[]
+    failures=list(area_failures)
     for part in batches(sorted(query),40):
         try:
             d=request(WIKIDATA,{"action":"wbgetentities","ids":"|".join(part),"props":"sitelinks","sitefilter":"frwiki","format":"json"})
@@ -104,7 +132,7 @@ def main():
             if v.get("c")=="lac":smaller["lake_under_100ha" if float(v.get("ha") or 0)<100 else "lake_100ha_or_more"]+=1
             if v.get("c")=="cascade":smaller["cascade_promoted"]+=1;smaller["cascade_height_unknown" if not v.get("height") else "cascade_height_field_present"]+=1
         for label,target in WIT.items():
-            if i==aliases.get(target,target):witnesses[label].append({"id":i,"name":p["n"],"before":LEVELS[old],"after":LEVELS[t],"score":score,"new_score":new,"sl":v.get("sl"),"photo":has_photo(p),"reasons":reasons})
+            if i==aliases.get(target,target):witnesses[label].append({"id":i,"name":p["n"],"before":LEVELS[old],"after":LEVELS[t],"score":score,"new_score":new,"sl":v.get("sl"),"ha":v.get("ha"),"photo":has_photo(p),"reasons":reasons})
         for label,needle in WIT_TEXT.items():
             if needle in norm(p.get("n") or ""):
                 witnesses[label].append({"id":i,"name":p["n"],"category":v.get("c"),"before":LEVELS[old],"after":LEVELS[t],"score":score,"new_score":new,"sl":v.get("sl"),"photo":has_photo(p),"reasons":reasons})
@@ -124,10 +152,10 @@ def main():
             "castle_share_pct":round(100*cats["after"]["chateau"]/counts["exceptionnelle"],4),
             "levels":by,"categories":cats,"local_8km":local,"paris_categories":paris,"promotions":len(changes),"promotions_with_photo":sum(x["photo"] for x in changes),
             "promotions_by_category":collections.Counter(x["category"] for x in changes),"promotions_by_rule":collections.Counter(y for x in changes for y in x["reasons"]),
-            "small_nature_checks":smaller,"witnesses":dict(witnesses),"witness_pass":witness_ok,"held_heritage":len(held),"new_qids_requested":len(query),"api_failures":failures,
+            "small_nature_checks":smaller,"lake_area_evidence":{"qids_requested":len(lake_qids),"with_area":sum(x is not None for x in lake_area.values()),"area_by_qid":lake_area},"witnesses":dict(witnesses),"witness_pass":witness_ok,"held_heritage":len(held),"new_qids_requested":len(query),"api_failures":failures,
             "prior_panel":{"total":len(panel),"photo":sum(r["photo"] for r in panel),"rules":collections.Counter(r["scenarios"]["Cplus_moderate"]["reason"] for r in panel)},
             "gates":{"target_2_to_2_5_pct":2<=pct<=2.5,"all_nine_witnesses":all(witness_ok.values()),"castle_under_30":100*cats["after"]["chateau"]/counts["exceptionnelle"]<30},
-            "publication":False,"limitations":["No forced promotion or quota; all witness checks are diagnostics.","Castle and summit tiers retained exactly.","Lake area >=100ha and direct lake type are proxies; natural origin not established; review before publication.","Cascade height often unavailable: report unknown; no claim that promoted cascades are all large.","Photo reference presence not verified license or subject.","Paris reported nationally without a special geographic ceiling."]}
+            "publication":False,"limitations":["No forced promotion or quota; all witness checks are diagnostics.","Castle and summit tiers retained exactly.","Lake area >=100ha, including reservoirs; catalogue area or Wikidata P2046 converted to hectares. No area guessed; conflicting values use minimum.","Cascade height often unavailable: report unknown; no claim that promoted cascades are all large.","Photo reference presence not verified license or subject.","Paris reported nationally without a special geographic ceiling."]}
     (args.output/"summary.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
     (args.output/"promotions-review.json").write_text(json.dumps(changes,ensure_ascii=False,separators=(",",":")))
     (args.output/"held-heritage.json").write_text(json.dumps(held,ensure_ascii=False,separators=(",",":")))
