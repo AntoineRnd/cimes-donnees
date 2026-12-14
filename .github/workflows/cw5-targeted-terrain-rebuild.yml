@@ -40,6 +40,16 @@ jobs:
           github-token: ${{ github.token }}
           pattern: CW5-hybrid-built-*
           path: /tmp/old
+      - name: Recover all paginated prior artifacts
+        run: |
+          set -euo pipefail
+          gh api --paginate 'repos/AntoineRnd/cimes-donnees/actions/runs/49275457486/artifacts?per_page=100' --jq '.artifacts[] | select(.name | startswith("CW5-hybrid-built-")) | .name' | sort -u > /tmp/old-names
+          test "$(wc -l < /tmp/old-names)" -eq 119
+          while IFS= read -r name; do
+            if [ ! -f "/tmp/old/$name/report.json" ]; then
+              gh run download 49275457486 -n "$name" -D "/tmp/old/$name"
+            fi
+          done < /tmp/old-names
       - uses: actions/download-artifact@v4
         with:
           run-id: 49294695557
@@ -177,6 +187,16 @@ jobs:
           github-token: ${{ github.token }}
           pattern: CW5-hybrid-built-*
           path: /tmp/built
+      - name: Recover all paginated prior artifacts
+        run: |
+          set -euo pipefail
+          gh api --paginate 'repos/AntoineRnd/cimes-donnees/actions/runs/49275457486/artifacts?per_page=100' --jq '.artifacts[] | select(.name | startswith("CW5-hybrid-built-")) | .name' | sort -u > /tmp/old-names
+          test "$(wc -l < /tmp/old-names)" -eq 119
+          while IFS= read -r name; do
+            if [ ! -f "/tmp/built/$name/report.json" ]; then
+              gh run download 49275457486 -n "$name" -D "/tmp/built/$name"
+            fi
+          done < /tmp/old-names
       - uses: actions/download-artifact@v4
         with:
           run-id: 49164440080
