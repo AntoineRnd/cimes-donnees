@@ -25,11 +25,12 @@ def main():
     panel=json.loads((args.prior/"panel.json").read_text())
     old=json.loads((args.prior/"candidates.json").read_text())
     prior=json.loads((args.prior/"summary.json").read_text())
-    assert len(panel)==720 and len(old)==662 and len({r["id"] for r in old})==662
+    assert len(panel)==720 and 662<=len(old)<=720 and len({r["id"] for r in old})==len(old)
+    assert prior["sample_size"]==720 and set(r["id"] for r in old)<=set(p["id"] for p in panel)
     rows={r["id"]:r for r in old}
     pending=[p for p in panel if p["id"] not in rows]
-    assert len(pending)==58 and all(not valid_qid(p) for p in pending)
-    assert set(p["id"] for p in pending)=={e["id"] for e in prior["errors"]}
+    assert all(not valid_qid(p) for p in pending)
+    previous_partials={r["id"]:r for r in json.loads((args.prior/"partial-attempts.json").read_text())} if (args.prior/"partial-attempts.json").exists() else {}
     errors=[];partials=[];busy=collections.Counter();stopped=set()
     def save():
         result=list(rows.values())
@@ -39,7 +40,11 @@ def main():
         print("REMARKABLE_RESUME",json.dumps({**summary,"errors":len(errors)},ensure_ascii=False),flush=True)
     for p in pending:
         f={};failed=[]
+        previous=previous_partials.get(p["id"],{})
+        modes=previous.get("pending_sources",["geo","name"])
+        if "metadata" in modes:modes=["geo","name"]
         for mode in ("geo","name"):
+            if mode not in modes:continue
             if mode in stopped:
                 failed.append(mode);continue
             try:
@@ -55,18 +60,23 @@ def main():
         before=len(errors)
         pages=metadata(list(f.values()),errors,p["id"])
         if len(errors)>before:failed.append("metadata")
-        found={}
+        found={c["source_page"]:c for c in previous.get("candidates",[])}
         for x in f.values():
-            c=candidate(p,x,pages.get((x["host"],localkey(x["file"])),{}),ident)
+            try:
+                c=candidate(p,x,pages.get((x["host"],localkey(x["file"])),{}),ident)
+            except (TypeError,AttributeError,ValueError,KeyError) as e:
+                errors.append({"id":p["id"],"stage":"candidate","error":str(e)[:250]});failed.append("metadata");continue
             if c:
                 prior_c=found.setdefault(c["source_page"],c)
                 prior_c["sources"]=sorted(set(prior_c["sources"]+c["sources"]))
         ranking={"direct_subject_review":0,"name_and_location_review":1,"manual_subject_review":2}
         r={"id":p["id"],"name":p["name"],"qid":p.get("qid"),"category":p.get("category"),"regions":p.get("regions"),"identity":ident,"candidates":sorted(found.values(),key=lambda c:(ranking[c["subject_evidence"]],c["file"]))}
-        if failed:partials.append({**r,"pending_sources":failed})
+        if failed:partials.append({**r,"pending_sources":sorted(set(failed))})
         else:rows[p["id"]]=r
         save()
         if len(stopped)==2:break
+    for i,r in previous_partials.items():
+        if i not in rows and not any(x["id"]==i for x in partials):partials.append(r)
     save()
     if len(rows)!=len(panel):raise SystemExit(2)
 if __name__=="__main__":main()
