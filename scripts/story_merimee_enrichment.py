@@ -67,14 +67,31 @@ def download(path):
             if size>250*1024*1024:raise ValueError("Unexpectedly large CSV")
             h.update(chunk);target.write(chunk)
     return {"dataset":DATASET,"resource_id":RESOURCE,"resource_url":url,"sha256":h.hexdigest(),"bytes":size,"license":"Licence Ouverte 2.0","publisher":"Ministère de la Culture","last_modified":r.get("last_modified")}
+def detect_schema(stream):
+    # CSV notices contain long, quoted multiline historical texts. Sniffer
+    # fails on truncated samples; only the header is needed for detection.
+    matches=[];errors=[]
+    for sep in (";",",","\t"):
+        stream.seek(0)
+        try:
+            headers=next(csv.reader(stream,delimiter=sep,strict=True))
+            if len(headers)<5:continue
+            mapping=fields(headers)
+            matches.append((sep,mapping))
+        except (csv.Error,StopIteration,ValueError) as e:
+            errors.append((repr(sep),str(e)[:3500]))
+    stream.seek(0)
+    if len(matches)!=1:raise ValueError("CSV schema not uniquely recognized: "+repr(errors))
+    return matches[0]
 def rows(path):
     csv.field_size_limit(8*1024*1024)
     with path.open(encoding="utf-8-sig",newline="") as f:
-        sample=f.read(65536);f.seek(0)
-        dialect=csv.Sniffer().sniff(sample,delimiters=";,\t")
-        reader=csv.DictReader(f,dialect=dialect);mapping=fields(reader.fieldnames or [])
-        print("MERIMEE_SCHEMA",mapping,flush=True)
+        sep,mapping=detect_schema(f)
+        reader=csv.DictReader(f,delimiter=sep,strict=True)
+        print("MERIMEE_SCHEMA",repr(sep),mapping,flush=True)
         for row in reader:
+            if None in row or any(row.get(v) is None for v in mapping.values() if v):
+                raise ValueError("Malformed CSV row at line "+str(reader.line_num))
             yield {k:(row.get(v) or "").strip() if v else "" for k,v in mapping.items()}
 def compatible(p,r):
     cat=p.get("t2") if p.get("t2") in TYPES else p.get("c")
