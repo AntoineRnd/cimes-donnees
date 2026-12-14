@@ -1,4 +1,4 @@
-name: HISTOIRE - enrichissement Merimee lecture CSV robuste
+name: HISTOIRE - enrichissement Merimee export structure Parquet
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -61,8 +61,10 @@ jobs:
           name: story-coverage-not-live
           path: story-audit/
           if-no-files-found: error
+      - name: Install structured reader
+        run: python -m pip install pyarrow==19.0.1
       - name: Identify additional Mérimée historical source candidates
-        run: python scripts/story_merimee_enrichment.py --atlas-root atlas-pinned --coverage story-audit --csv /tmp/merimee.csv --output story-enrichment
+        run: python scripts/story_merimee_enrichment.py --atlas-root atlas-pinned --coverage story-audit --csv /tmp/merimee.parquet --output story-enrichment
       - uses: actions/upload-artifact@v4
         if: always()
         with:
