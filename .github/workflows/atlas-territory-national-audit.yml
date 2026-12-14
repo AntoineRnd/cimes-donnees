@@ -1,0 +1,55 @@
+name: CIMES national territory audit
+on:
+  push:
+    branches: [essai-audit-territoires-national]
+    paths:
+      - .github/workflows/atlas-territory-national-audit.yml
+      - scripts/atlas_territory_audit.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9cf294cf473b7e386016ee58869ef40cc75d5da4
+          path: geo-pinned
+          sparse-checkout: |
+            enrichi/atlas-communes/
+            enrichi/atlas-arrondissements/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: catalogue-pinned
+          sparse-checkout: |
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Fetch official 2026 reference files and run audit
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ref /tmp/audit
+          python -m pip install 'shapely>=2.1,<3' 'h3>=4,<5' 'ijson>=3,<4'
+          base=https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2026/geojson
+          curl --fail --location --retry 3 --max-time 300 "$base/communes-5m.geojson.gz" -o /tmp/ref/communes.gz
+          curl --fail --location --retry 3 --max-time 120 "$base/mairies.geojson.gz" -o /tmp/ref/mairies.gz
+          gzip -t /tmp/ref/communes.gz /tmp/ref/mairies.gz
+          sha256sum /tmp/ref/*.gz
+          python -m py_compile scripts/atlas_territory_audit.py
+          python -u scripts/atlas_territory_audit.py --geo geo-pinned --catalogue catalogue-pinned --reference /tmp/ref/communes.gz --mairies /tmp/ref/mairies.gz --out /tmp/audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-national-territory-audit-not-published
+          path: /tmp/audit/
+          if-no-files-found: warn
+          retention-days: 30
