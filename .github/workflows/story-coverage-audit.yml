@@ -1,4 +1,4 @@
-name: HISTOIRE - enrichissement remarquables et classiques
+name: HISTOIRE - enrichissement et normalisation Merimee
 on:
   push:
     branches: [essai-photos-panel-diversifie]
