@@ -38,10 +38,17 @@ def existing_sources():
     index=read(pathlib.Path("scripts/story_datatourisme_index.json"))
     if not set(index["ids"])<=set(out):raise ValueError("Incomplete existing source ownership")
     return out
+def check_license(dataset):
+    # The official DATAtourisme dataset declares Open Licence 2.0 in
+    # its description; the API currently exposes the legacy fr-lo code.
+    code=dataset.get("license")
+    if code not in {"lov2","etalab-2.0","fr-lo"}:raise ValueError("Unexpected license "+str(code))
+    return code
+
 def download(path):
     def get(url):return urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"CIMES-heritage-source-audit/1.0"}),timeout=120)
     with get(DATASET) as f:d=json.load(f)
-    if d.get("license")!="lov2":raise ValueError("Unexpected license "+str(d.get("license")))
+    license_code=check_license(d)
     matches=[r for r in d["resources"] if str(r.get("format","")).lower()=="csv" and re.fullmatch(r"datatourisme[-_.]places?(?:[-_.]csv)?",str(r.get("title","")).strip(),re.I)]
     if len(matches)!=1:raise ValueError("National PLACE resource not unique")
     r=matches[0];url=r["url"]
@@ -52,7 +59,7 @@ def download(path):
             size+=len(chunk)
             if size>1000*1024*1024:raise ValueError("Source exceeds audit limit")
             h.update(chunk);target.write(chunk)
-    return {"dataset":DATASET,"resource_id":r["id"],"url":url,"sha256":h.hexdigest(),"bytes":size,"license":"Licence Ouverte 2.0","last_modified":r.get("last_modified")}
+    return {"dataset":DATASET,"resource_id":r["id"],"url":url,"sha256":h.hexdigest(),"bytes":size,"license":"Licence Ouverte 2.0","license_code":license_code,"license_evidence":"https://www.datatourisme.fr/faq/","last_modified":r.get("last_modified")}
 def schema(headers):
     cols={norm(k).replace(" ","_"):k for k in headers}
     mapping={k:next((cols[a] for a in aliases if a in cols),None) for k,aliases in FIELDS.items()}
