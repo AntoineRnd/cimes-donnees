@@ -50,7 +50,9 @@ def features(p):
     with gzip.open(p,"rb") as f:
         yield from ijson.items(f,"features.item",use_float=True)
 def code_of(props):
-    return str(props.get("code") or props.get("code_insee") or props.get("insee") or props.get("codeCommune") or "")
+    value=props.get("code") or props.get("code_insee") or props.get("insee") or props.get("codeCommune") or props.get("commune")
+    if isinstance(value,dict):value=value.get("code") or value.get("insee")
+    return str(value).strip().upper().zfill(5) if value is not None else ""
 def main(a):
     assert rev(a.geo)==GEO and rev(a.catalogue)==CAT
     a.out.mkdir(parents=True,exist_ok=True)
@@ -90,20 +92,23 @@ def main(a):
         got=sorted(app_locate(p,cm,comm,rawidx)+app_locate(p,am-REPLACED,arr,arridx))
         ref=refidx.matches(p)
         parents=sorted(set(parent(c) for c in got))
+        ref_parents=sorted(set(parent(c) for c in ref))
         bucket="same"
-        if len(ref)!=1:bucket="reference-ambiguous-or-outside"
+        if len(ref_parents)!=1:bucket="reference-ambiguous-or-outside"
         elif not got:bucket="app-no-match"
         elif len(got)!=1:bucket="app-ambiguous"
-        elif parents!=ref:bucket="different-commune"
+        elif parents!=ref_parents:bucket="different-commune"
         stats[label][bucket]+=1
         if expected is not None:
-            stats[label]["expectedMatches"]+=len(ref)==1 and ref[0]==expected
+            stats[label]["expectedMatches"]+=ref_parents==[parent(expected)]
         if bucket in {"app-no-match","app-ambiguous","different-commune"}:
             affected[label].update(ref);affected[label].update(parents)
             if len(examples[label])<500:examples[label].append({"id":ident,"lat":p.y,"lon":p.x,"app":got,"reference":ref,"tile":tile,"classification":bucket})
         # Distinguish missing tile member from wrong simplified geometry.
         if len(ref)==1 and ref[0] not in REPLACED and ref[0] not in members:
             stats[label]["referenceCodeMissingFromTile"]+=1
+        if len(got)==1 and got[0] in arr and any(c in arr for c in ref):
+            stats[label]["arrondissementExactMatch" if got[0] in ref else "arrondissementMismatch"]+=1
         return {"app":got,"reference":ref,"classification":bucket}
     witnesses={};wanted={"bésayes","marches","grenoble","paris","lyon","quimper","arcachon","les villages vovéens","voves","saint-véran"}
     for code,g in official.items():
@@ -111,17 +116,22 @@ def main(a):
         result=check(p,"interior",code,code)
         if norm(names[code]) in wanted:witnesses[code]={"name":names[code],"referenceInterior":result,"interiorCoordinate":[p.y,p.x]}
     print("CIMES_AUDIT_INTERIOR",json.dumps(dict(stats["interior"])),flush=True)
-    mairie_count=0;mairie_props=None
+    mairie_count=0;mairie_props=None;mairie_unmatched=collections.Counter();mairie_total=0
     for ft in features(a.mairies):
         props=ft["properties"];mairie_props=list(props);code=code_of(props)
-        if code not in official:continue
+        mairie_total+=1
+        if code not in official:
+            mairie_unmatched[code or "<missing>"]+=1;continue
         p=shape(ft["geometry"])
         if p.geom_type!="Point":continue
         mairie_count+=1
         result=check(p,"mairies",code,code)
         if code in witnesses:witnesses[code]["mairie"]={**result,"coordinate":[p.y,p.x]}
-    assert mairie_count>30000,("Unexpected mairie coverage",mairie_count,mairie_props)
+    mairie_coverage_ok=mairie_count>30000
+    print("CIMES_AUDIT_MAIRIE_COVERAGE",json.dumps({"total":mairie_total,"matched":mairie_count,"coverageOK":mairie_coverage_ok,"unmatchedExamples":mairie_unmatched.most_common(10)}),flush=True)
     print("CIMES_AUDIT_MAIRIES",json.dumps(dict(stats["mairies"])),flush=True)
+    (a.out/"witnesses.json").write_text(json.dumps(witnesses,indent=2,ensure_ascii=False))
+    print("CIMES_AUDIT_WITNESSES",json.dumps(witnesses,ensure_ascii=False),flush=True)
     # Whole pinned place catalogue. Deduplicate raw ID+coordinate; preserve
     # distinct positions with same ID as separate discrepancies.
     seen=set();categories=collections.Counter()
@@ -134,7 +144,7 @@ def main(a):
             if k in seen:continue
             seen.add(k);categories[r.get("t") or r.get("c") or "unknown"]+=1
             check(Point(x,y),"catalogue",k[0])
-    assert len(seen)>150000,len(seen)
+    catalogue_coverage_ok=len(seen)>150000
     print("CIMES_AUDIT_CATALOGUE",len(seen),json.dumps(dict(stats["catalogue"])),flush=True)
     # Deterministic near-border H3 sample for every represented commune:
     # four points on largest exterior ring, at res9 and res10. Compare
@@ -154,11 +164,12 @@ def main(a):
     print("CIMES_AUDIT_HEXES",len(cells),flush=True)
     # Detect physical overlap / gaps at app resolution via all tested points;
     # full topological overlay is a separate, more expensive qualification.
-    report={"status":"diagnostic-not-published","geoCommit":GEO,"catalogueCommit":CAT,"referenceSha256":sha(a.reference),"mairiesSha256":sha(a.mairies),"communes":len(comm),"arrondissements":len(arr),"referenceMatched":len(official),"missingReferenceCodes":missing,"nameDifferences":name_diffs,"duplicateCommuneArrondissementCodes":overlap_details,"conflictingCopies":conf+aconf,"invalidSourcePolygons":invalid+ainvalid,"invalidReferencePolygons":badref,"catalogueUniqueIdCoordinates":len(seen),"catalogueCategories":dict(categories),"mairiesChecked":mairie_count,"hexCentresChecked":len(cells),"metrics":{k:dict(v) for k,v in stats.items()},"affectedCommuneCounts":{k:len(v) for k,v in affected.items()},"witnesses":witnesses,"limitations":["Reference is simplified at 5m, not cadastral or GPS ground truth.","Four boundary samples per commune per resolution; not exhaustive H3 inventory.","Historical activity allocation and photo contents not independently verified.","Paris/Lyon/Marseille parent-level comparison only; arrondissement boundary precision separate."],"publication":False}
+    report={"status":"diagnostic-not-published","geoCommit":GEO,"catalogueCommit":CAT,"referenceSha256":sha(a.reference),"mairiesSha256":sha(a.mairies),"communes":len(comm),"arrondissements":len(arr),"referenceMatched":len(official),"missingReferenceCodes":missing,"nameDifferences":name_diffs,"duplicateCommuneArrondissementCodes":overlap_details,"conflictingCopies":conf+aconf,"invalidSourcePolygons":invalid+ainvalid,"invalidReferencePolygons":badref,"catalogueUniqueIdCoordinates":len(seen),"catalogueCategories":dict(categories),"mairiesChecked":mairie_count,"mairiesSourceTotal":mairie_total,"mairiesCoverageOK":mairie_coverage_ok,"mairiesUnmatchedCodes":dict(mairie_unmatched),"catalogueCoverageOK":catalogue_coverage_ok,"hexCentresChecked":len(cells),"metrics":{k:dict(v) for k,v in stats.items()},"affectedCommuneCounts":{k:len(v) for k,v in affected.items()},"witnesses":witnesses,"limitations":["Reference is simplified at 5m, not cadastral or GPS ground truth.","Four boundary samples per commune per resolution; not exhaustive H3 inventory.","Historical activity allocation and photo contents not independently verified.","Paris/Lyon/Marseille parent-level comparison only; arrondissement boundary precision separate."],"publication":False}
     (a.out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False))
     (a.out/"examples.json").write_text(json.dumps(examples,indent=2,ensure_ascii=False))
     (a.out/"affected-communes.json").write_text(json.dumps({k:sorted(v) for k,v in affected.items()},indent=2))
     print("CIMES_TERRITORY_AUDIT",json.dumps({k:v for k,v in report.items() if k in ("status","communes","arrondissements","referenceMatched","catalogueUniqueIdCoordinates","mairiesChecked","hexCentresChecked","metrics","affectedCommuneCounts","witnesses")},ensure_ascii=False),flush=True)
+    assert mairie_coverage_ok and catalogue_coverage_ok,"Coverage incomplete; diagnostic artifacts retained"
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     for f in ("geo","catalogue","reference","mairies","out"):p.add_argument("--"+f,type=pathlib.Path,required=True)
