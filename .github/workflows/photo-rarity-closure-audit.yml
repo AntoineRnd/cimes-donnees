@@ -1,0 +1,62 @@
+name: PHOTO - controle final langues et seuils rarete
+on:
+  push:
+    branches: [essai-photos-panel-diversifie]
+    paths:
+      - '.github/workflows/photo-rarity-closure-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-national-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photos-panel-diversifie'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: atlas-pinned
+          sparse-checkout: |
+            atlas-v1-delivery/
+            enrichi/rarete/
+            enrichi/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow 'h3>=4,<5' 'shapely>=2,<3'
+      - name: Regression tests
+        run: |
+          python -m py_compile scripts/photo_rarity_closure_audit.py
+          python -m unittest discover -s scripts -p 'test_photo*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-category-floors-not-live
+          run-id: 49273151385
+          github-token: ${{ github.token }}
+          path: /tmp/preview
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-wikidata-national-direct-not-live
+          run-id: 49168471407
+          github-token: ${{ github.token }}
+          path: /tmp/direct
+      - name: Verify decision-relevant sitelinks without bypassing maxlag
+        run: |
+          test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
+          python -u scripts/photo_rarity_closure_audit.py --atlas-root atlas-pinned --direct /tmp/direct --preview /tmp/preview --output rarity-closure-audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rarity-closure-audit-not-live
+          path: rarity-closure-audit/
+          if-no-files-found: warn
