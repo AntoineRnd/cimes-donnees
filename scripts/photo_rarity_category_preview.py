@@ -26,9 +26,12 @@ def category(p):
     if t in T2 and not(t=="memorial" and c not in ("monument","curiosite","site")):return t
     return c
 
-def languages(stored,sites):
+def languages(stored,sites,exact=False):
     n=max(0,int(stored or 0))
     if sites is None:return max(0,n-2),n,"unverified_lower_bound" if n else "zero_stored"
+    if exact:
+        count=len(set(sites)-EXCLUDED)
+        return count,count,"snapshot_verified"
     return max(0,n-len(set(sites)&EXCLUDED)),n,"observed_exclusion"
 
 def rank(r):
@@ -83,7 +86,10 @@ def main():
     a=argparse.ArgumentParser()
     for arg in ("atlas-root","qualified-scripts","minimal","direct","candidate","previous","diagnostic","output"):
         a.add_argument("--"+arg,type=pathlib.Path,required=True)
+    a.add_argument("--snapshot",type=pathlib.Path)
+    a.add_argument("--approved-preview",type=pathlib.Path)
     args=a.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    if bool(args.snapshot)!=bool(args.approved_preview):raise ValueError("Snapshot and approved preview must be provided together")
     sys.path.insert(0,str(args.qualified_scripts.resolve()))
     from rarete_aplusplus_comparison import BASE,historical_scores,memorial_bonus,REVIEW_TYPES,FIXED
     from rarete_atlas_staging import load,digest as original_digest
@@ -98,6 +104,15 @@ def main():
     if prev["candidate_digest"]!=CANDIDATE or diag["candidate_digest"]!=CANDIDATE:raise ValueError("Wrong reports")
     if prev["api_failures"]:raise ValueError("Unqualified starting candidate")
     evidence=read(args.diagnostic/"sitelink-evidence.json")
+    snapshot=None;approved=None
+    if args.snapshot:
+        snapshot=read(args.snapshot/"summary.json")
+        approved=read(args.approved_preview/"candidate-not-live.json")
+        expected="0a851fd4510d82c1e8efea61bf031d9a1d97df5abfde7f16dfa7331f18a532d8"
+        if snapshot["preview_digest"]!=expected or digest(approved)!=expected or set(approved)!=set(before):raise ValueError("Wrong approved preview")
+        if snapshot["source_type"]!="official_wikimedia_sql_snapshot" or snapshot["source_date"]!="20261201" or snapshot["source_sha256"]!="c1a9784398b5cb85ea978ebf6134669e606bc43cfa8e8a03a38fa0cc9b492a12":raise ValueError("Wrong official snapshot")
+        evidence=read(args.snapshot/"sitelink-evidence.json")
+        if len(evidence)!=snapshot["resolved_catalogue_qids"]:raise ValueError("Incomplete snapshot evidence")
     fr=read(args.previous/"frwiki-evidence.json")
     reject={r["id"] for r in read(args.direct/"rejected.json")}
     if len(reject)!=91:raise ValueError("Wrong identity corrections")
@@ -119,14 +134,14 @@ def main():
         generic=bool(p.get("unnamed") or not (v.get("n") or "").strip() or scored.get(i,{}).get("gen",False) or GEN_ALL.fullmatch((v.get("n") or "").strip()))
         b=type_base(v)
         if cat=="chateau" and b==3:b=2
-        n,upper,status=languages(v.get("sl"),evidence.get(v.get("wd")))
+        n,upper,status=languages(v.get("sl"),evidence.get(v.get("wd")),exact=bool(snapshot))
         mh=historic_mh(v);mem=memorial_bonus({**v,"sl":n},type_base)
         nature,_=natural_increment(v)
         if cat=="col" and not protected:nature+=.5
         score=round(b+mh+mem+wiki_bonus(n)+nature,3)
         score_upper=round(b+mh+memorial_bonus({**v,"sl":upper},type_base)+wiki_bonus(upper)+nature,3)
         sites=evidence.get(v.get("wd"));f=("frwiki" in sites) if sites is not None else fr.get(v.get("wd"))
-        r={"id":i,"name":p.get("n"),"lat":p["lat"],"lon":p["lon"],"category":cat,"raw_category":v.get("c"),"subtype":v.get("t2"),"family":v.get("f"),"qid":v.get("wd"),"base":b,"mh_bonus":mh,"nature_bonus":nature,"languages_used":n,"languages_stored":upper,"language_status":status,"score":score,"score_upper":score_upper,"photo":has_photo(p),"frwiki":f,"heritage_gate":heritage(v,protected),"generic":generic,"unnamed":i not in before,"protected_summit":protected,"regions":rs,"old":before.get(i,"classique")}
+        r={"id":i,"name":p.get("n"),"lat":p["lat"],"lon":p["lon"],"category":cat,"raw_category":v.get("c"),"subtype":v.get("t2"),"family":v.get("f"),"qid":v.get("wd"),"base":b,"mh_bonus":mh,"nature_bonus":nature,"languages_used":n,"languages_stored":max(0,int(v.get("sl") or 0)),"language_status":status,"score":score,"score_upper":score_upper,"photo":has_photo(p),"frwiki":f,"heritage_gate":heritage(v,protected),"generic":generic,"unnamed":i not in before,"protected_summit":protected,"regions":rs,"old":before.get(i,"classique")}
         allrows.append(r)
         if i in before:groups[cat].append(r);rows.append(r)
     if len(rows)!=181727 or len(allrows)!=185285 or len({r["id"] for r in allrows})!=185285:raise ValueError("Unexpected catalogue")
@@ -183,6 +198,15 @@ def main():
     photos={t:sum(final[r["id"]]==t and r["photo"] for r in rows) for t in LEVELS}
     gates={"nine_witnesses":all(r["rarity"]=="exceptionnelle" for r in witnesses.values()),"saint_veran_under_10_all_12km":local["Saint-Véran_12km"]["after"].get("exceptionnelle",0)<10,"saint_veran_under_10_summits_12km":local["Saint-Véran_12km"]["exceptional_summits"]<10,"castle_share_under_30":100*castle/counts["exceptionnelle"]<30,"no_demotions":True,"small_heritage_conflicts_zero":not cap_conflicts,"exceptional_floor_pass":all(exceptional_percentile_eligible(byid[i]) for i in percentile_promoted),"remarkable_floor_pass":all(remarkable_eligible(byid[i]) for i in remarkable_promoted),"exact_languages_verified":not any(r["language_status"]=="unverified_lower_bound" for r in rows)}
     report={"atlas_commit":ATLAS,"baseline_digest":CANDIDATE,"candidate_digest":digest(final),"named_cards":len(rows),"all_canonical":len(allrows),"counts":counts,"percentages":{k:round(100*v/len(rows),4) for k,v in counts.items()},"castle_exceptionals":castle,"raw_chateau_exceptionals":rawcastle,"castle_share_pct":round(100*castle/counts["exceptionnelle"],3),"photo_references":photos,"categories":details,"witnesses":witnesses,"local":local,"gates":gates,"language_status":collections.Counter(r["language_status"] for r in rows),"small_heritage_existing_exceptional_conflicts":cap_conflicts,"publication":False,"freeze_ready":False,"explicit_eligible_categories":sorted(ELIGIBLE),"minimum_category_size":MIN_CATEGORY,"exceptional_percentile_min_score":MIN_EXCEPTIONAL_PERCENTILE_SCORE,"remarkable_percentile_min_score":MIN_REMARKABLE_PERCENTILE_SCORE,"exceptional_percentile_excluded_names":["place","square","cours"],"new_exceptional_percentile_count":len(percentile_promoted),"new_remarkable_percentile_count":len(remarkable_promoted),"exceptional_tie_rule":"whole equal-score group only if overshoot is strictly below 20% of minimum; otherwise stop before group","limitations":["No external API calls: unresolved counts use max(0, stored-2), a conservative sensitivity bound, not verified historical language lists.","Observed exclusions subtract from stored historical counts; live count drift remains possible.","Existing candidate tiers preserved, including all qualified summits. No new summit percentile promotion because isolation ranking evidence is not present in this workflow.","Exceptional percentile fill only for explicitly eligible categories with at least 40 named places; national score>=4.25 may still qualify a small category. Whole score-group safeguard and score floors 3.0 exceptional / 1.0 remarkable may leave categories below target. Place/square/cours excluded from exceptional percentile promotion, including names with those prefixes. Small heritage cannot gain exceptionals; prior conflicts reported.","Existing known-negative French heritage evidence blocks new exceptional; unknown French evidence is flagged for review, not assumed verified.","Exceptional percentile boundary uses whole equal-score groups with strict <20% overshoot. Remarkable fill retains score/languages/photo/hash ordering for this preview; review ties before freezing.","Photo reference used only as explicitly requested final substantive tie-break; no rights approval. Freeze existing assignments and decide future tie policy after review.","Biviers and La Morte centers are indicative village centers; Paris and Grenoble use pinned DILA study centers. Counts are straight-line radius, not accessible walking routes.","Saint-Veran 12 km all places and qualified summits shown separately.","No change to live catalogue, app, CW5, earned cards, or qualified Atlas."]}
+    if snapshot:
+        delta=[{**r,"preview_rarity":approved[r["id"]],"rarity":final[r["id"]]} for r in rows if approved[r["id"]]!=final[r["id"]]]
+        delta_counts=collections.Counter(r["preview_rarity"]+" -> "+r["rarity"] for r in delta)
+        unknown_new=[{**r,"rarity":final[r["id"]]} for r in rows if r["old"]!="exceptionnelle" and final[r["id"]]=="exceptionnelle" and (r["language_status"]!="snapshot_verified" or r["heritage_gate"] and r["frwiki"] is None)]
+        report.update(snapshot={k:snapshot[k] for k in ("source_date","source_sha256","resolved_catalogue_qids","requested_qids","resolved_qids","pending_qids")},approved_preview_digest=digest(approved),changes_vs_approved_preview=dict(delta_counts),changed_rows_vs_approved_preview=len(delta),new_exceptionals_with_unresolved_evidence=len(unknown_new))
+        report["limitations"][1]="Verified QIDs use actual snapshot edition counts excluding cebwiki and warwiki, not historical stored counts. Missing QIDs retain the conservative historical estimate, explicitly flagged."
+        report["limitations"].append("Snapshot replay is a candidate for review, not a freeze. Changes from the approved 3008-exceptional preview are recorded; unresolved evidence is not verified.")
+        (args.output/"changes-vs-approved-preview.json").write_text(json.dumps(delta,ensure_ascii=False,indent=2))
+        (args.output/"unresolved-new-exceptionals.json").write_text(json.dumps(unknown_new,ensure_ascii=False,indent=2))
     for name,value in (("summary",report),("candidate-not-live",final),("new-exceptional-panels",panels),("changes-review",changes),("thresholds-preview",{k:{"exceptional":v["category_exceptional"],"remarkable":v["category_remarkable"]} for k,v in details.items()})):
         (args.output/(name+".json")).write_text(json.dumps(value,ensure_ascii=False,indent=2 if name!="candidate-not-live" else None))
     # Boundary evidence queue: candidates near category cutoffs, witnesses,
@@ -198,12 +222,13 @@ def main():
             if r["qid"] and r["language_status"]=="unverified_lower_bound":
                 boundary.append({"id":r["id"],"qid":r["qid"],"category":r["category"],"score_lower":r["score"],"score_upper":r["score_upper"],"witness":r["id"] in witness_ids})
     (args.output/"wikidata-boundary-pending.json").write_text(json.dumps(boundary,ensure_ascii=False,separators=(",",":")))
-    csvpath=args.output/"rarete-geolocalisee-PLANCHERS-PROVISOIRE.csv"
+    tag="LANGUES-VERIFIEES-PROVISOIRE" if snapshot else "PLANCHERS-PROVISOIRE"
+    csvpath=args.output/f"rarete-geolocalisee-{tag}.csv"
     with csvpath.open("w",encoding="utf-8",newline="") as f:
-        writer=csv.writer(f);writer.writerow(["id","lat","lon","rarity","name","category","named","family","score","photo_reference","rarity_before","score_upper","language_status"])
+        writer=csv.writer(f);writer.writerow(["id","lat","lon","rarity","name","category","named","family","score","photo_reference","rarity_before","score_upper","language_status"]+(["rarity_approved_preview","frwiki"] if snapshot else []))
         for r in sorted(allrows,key=lambda r:r["id"]):
-            writer.writerow([r["id"],r["lat"],r["lon"],final.get(r["id"],"classique"),r["name"],r["category"],int(not r["unnamed"]),r["family"],r["score"],int(r["photo"]),r["old"],r["score_upper"],r["language_status"]])
-    with zipfile.ZipFile(args.output/"cimes-rarete-geolocalisee-PLANCHERS-PROVISOIRE.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+            writer.writerow([r["id"],r["lat"],r["lon"],final.get(r["id"],"classique"),r["name"],r["category"],int(not r["unnamed"]),r["family"],r["score"],int(r["photo"]),r["old"],r["score_upper"],r["language_status"]]+([approved.get(r["id"],"classique"),r["frwiki"]] if snapshot else []))
+    with zipfile.ZipFile(args.output/f"cimes-rarete-geolocalisee-{tag}.zip","w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         z.write(csvpath,csvpath.name)
     csvpath.unlink()
     report["boundary_language_review_rows"]=len(boundary)
