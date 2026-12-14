@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m py_compile scripts/photo_external_pilot.py
           python -m unittest discover -s scripts -p 'test_photo*.py' -v
-      - name: Compare unresolved places with public regional data
+      - name: Diagnose unresolved places and description availability in public regional data
         run: python scripts/photo_external_pilot.py
       - uses: actions/upload-artifact@v4
         if: always()
