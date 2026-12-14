@@ -1,0 +1,106 @@
+name: CW5 hybrid audit and national candidate preparation
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-hybrid-prepare.yml
+      - scripts/cw5_hybrid_prepare.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-hybrid-prepare
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49262036550
+          github-token: ${{ github.token }}
+          name: CW5-GLO30-witness-replay-g90_11-not-certified
+          path: /tmp/replay
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49262036550
+          github-token: ${{ github.token }}
+          name: CW5-GLO30-witness-candidate-not-certified
+          path: /tmp/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          name: CW5-pilot-terrain-snapshot-not-certified
+          path: /tmp/ign
+      - name: Restore identical frozen graph
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2' 'rasterio>=1.4,<2' 'numpy>=2,<3'
+          mkdir -p /tmp/frozen
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/frozen
+          python scripts/cw5-regional-sources.py restore --manifest /tmp/frozen/regional-sources.json --manifest-sha 931aa0b6a7a6f350e9b0354a58b30eb7b4db889dd9ee793d3d7b94a80a9f2687 --shard g90_11 --target /tmp/region.osm.pbf
+      - name: Audit the exact ten changed or new witness chains
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cw5_hybrid_prepare.py
+          python -u scripts/cw5_hybrid_prepare.py audit --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --source /tmp/region.osm.pbf --ign /tmp/ign/terrain.sqlite --candidate /tmp/candidate/candidate.sqlite --replay /tmp/replay/witness-comparisons.json --out /tmp/audit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-hybrid-ten-case-audit-not-certified
+          path: /tmp/audit/report.json
+          if-no-files-found: warn
+          retention-days: 30
+  national-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Restore authenticated national demands
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/frozen
+          gh run download 49152870679 -n CW5-national-shard-plan-not-certified -D /tmp/frozen
+          gh run download 49155819766 -n CW5-private-regional-source-manifest -D /tmp/frozen
+          gh run download 49223059150 --repo "$GITHUB_REPOSITORY" --pattern 'CW5-national-demand-*' --dir /tmp/demand
+      - name: Compute separate national Copernicus candidate cache
+        run: |
+          set -euo pipefail
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'rasterio>=1.4,<2' 'numpy>=2,<3'
+          python -u scripts/cw5_hybrid_prepare.py acquire --root /tmp/frozen --demands /tmp/demand --work /tmp/tiles --out /tmp/national-candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-GLO30-candidate-cache-not-certified
+          path: /tmp/national-candidate
+          if-no-files-found: warn
+          retention-days: 30
