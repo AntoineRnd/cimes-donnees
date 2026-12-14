@@ -1,4 +1,4 @@
-name: PHOTO - inventaire communal national tranche 1
+name: PHOTO - inventaire communal national tranche 2
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -36,8 +36,14 @@ jobs:
           run-id: 49300832320
           github-token: ${{ github.token }}
           path: /tmp/communes-expanded
+      - uses: actions/download-artifact@v4
+        with:
+          name: commune-reference-inventory-not-live
+          run-id: 49302493861
+          github-token: ${{ github.token }}
+          path: /tmp/communes-prior
       - name: Inventory 4800 additional INSEE codes
-        run: python scripts/photo_commune_inventory.py --pilot /tmp/communes-pilot --expanded /tmp/communes-expanded --output commune-inventory
+        run: python scripts/photo_commune_inventory.py --pilot /tmp/communes-pilot --expanded /tmp/communes-expanded --output commune-inventory --resume /tmp/communes-prior
       - uses: actions/upload-artifact@v4
         if: always()
         with:
