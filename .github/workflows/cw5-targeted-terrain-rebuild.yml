@@ -1,0 +1,224 @@
+name: CW5 targeted terrain rebuild and inventory
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-targeted-terrain-rebuild.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-hybrid-national-stage
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  AWS_EC2_METADATA_DISABLED: 'true'
+  R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+  R2_BUCKET: cimes-atlas
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          pattern: CW5-hybrid-built-*
+          path: /tmp/old
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49294695557
+          github-token: ${{ github.token }}
+          name: CW5-targeted-IGN-checkpoint-not-certified
+          path: /tmp/ign
+      - id: plan
+        run: |
+          set -euo pipefail
+          echo 'fd1df02d39b9f524efd24d5f963133f7ec366ac3c49a8192e679ed442f89b90d  /tmp/ign/ign.sqlite' | sha256sum -c -
+          PYTHONPATH=scripts python - <<'PY'
+          import json, pathlib, sqlite3, os
+          from cw5_national_staged_batches import batch_plan, read
+          from atlas_walk_cw5_terrain_r2 import sha, validate
+          from atlas_walk_cw5_terrain_cache import MODEL
+          root=pathlib.Path('/tmp/old')
+          groups=batch_plan(pathlib.Path('/tmp/frozen'))
+          assert len(groups)==119
+          selected=[]
+          covered=set()
+          with sqlite3.connect('/tmp/ign/ign.sqlite') as db:
+              assert validate('/tmp/ign/ign.sqlite')==101089
+              for g in groups:
+                  p=root/('CW5-hybrid-built-'+g['id'])
+                  r=read(p/'report.json')
+                  assert all(r[k]==g[k] for k in g)
+                  d=p/'ign-pending.sqlite'
+                  assert sha(d)==r['pendingSha256']
+                  with sqlite3.connect(d) as pending:
+                      coords=pending.execute('select lat,lon from demand').fetchall()
+                  assert len(coords)==r['pendingIGNCoordinates']
+                  for y,x in coords:
+                      assert db.execute('select z from terrain where model=? and lat=? and lon=?',(MODEL,y,x)).fetchone() is not None
+                  if coords:
+                      selected.append(g)
+                      covered.update(coords)
+          assert len(covered)==26198 and selected
+          report={'include':selected}
+          pathlib.Path('/tmp/selected.json').write_text(json.dumps(report))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('matrix='+json.dumps(report,separators=(',',':'))+'\n')
+              f.write('count='+str(len(selected))+'\n')
+          print('CW5_TARGETED_GROUPS',len(selected),'reused',119-len(selected))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-targeted-rebuild-plan
+          path: /tmp/selected.json
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GROUP: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -qq osmium-tool time
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49294695557
+          github-token: ${{ github.token }}
+          name: CW5-targeted-IGN-checkpoint-not-certified
+          path: /tmp/ign
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49271099135
+          github-token: ${{ github.token }}
+          name: CW5-national-GLO30-candidate-cache-not-certified
+          path: /tmp/candidate
+      - name: Reuse authenticated demand and stage hybrid graph offline
+        run: |
+          set -euo pipefail
+          echo 'fd1df02d39b9f524efd24d5f963133f7ec366ac3c49a8192e679ed442f89b90d  /tmp/ign/ign.sqlite' | sha256sum -c -
+          gh run download 49223059150 -n "CW5-national-demand-$GROUP" -D /tmp/demand
+          python -u scripts/cw5_hybrid_national_stage.py build --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --group "$GROUP" --candidate /tmp/candidate/candidate.sqlite --ign /tmp/ign/ign.sqlite --demand /tmp/demand --out /tmp/cw5/built
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-recovered-built-${{ matrix.id }}
+          path: /tmp/cw5/built
+          if-no-files-found: warn
+          retention-days: 30
+  inventory:
+    needs: [prepare,build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          path: catalogue-pinned
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          pattern: CW5-hybrid-built-*
+          path: /tmp/built
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49164440080
+          github-token: ${{ github.token }}
+          pattern: CW5-pilot-built-*-not-certified
+          path: /tmp/built
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CW5-recovered-built-*
+          path: /tmp/rebuilt
+      - uses: actions/download-artifact@v4
+        with:
+          name: CW5-targeted-rebuild-plan
+          path: /tmp/selected
+      - name: Replace selected groups only and rerun the original strict gate
+        run: |
+          set -euo pipefail
+          python -m pip install 'osmium>=4,<5' 'h3>=4,<5' 'boto3>=1.37,<2'
+          PYTHONPATH=scripts python - <<'PY'
+          import pathlib, json, shutil
+          from atlas_walk_cw5_terrain_r2 import sha
+          root=pathlib.Path('/tmp/built')
+          new=pathlib.Path('/tmp/rebuilt')
+          groups=json.loads(pathlib.Path('/tmp/selected/selected.json').read_text())['include']
+          assert {p.name for p in new.iterdir()}=={'CW5-recovered-built-'+g['id'] for g in groups}
+          for g in groups:
+              p=new/('CW5-recovered-built-'+g['id'])
+              dst=root/('CW5-hybrid-built-'+g['id'])
+              a=json.loads((p/'report.json').read_text())
+              b=json.loads((dst/'report.json').read_text())
+              assert all(a[k]==b[k]==g[k] for k in g)
+              assert a['demandSha256']==b['demandSha256']
+              assert a['ignSha256']=='fd1df02d39b9f524efd24d5f963133f7ec366ac3c49a8192e679ed442f89b90d'
+              assert sha(p/'ign-pending.sqlite')==a['pendingSha256']
+              shutil.rmtree(dst)
+              shutil.move(str(p),str(dst))
+          PY
+          python -u scripts/cw5_hybrid_national_stage.py aggregate --root /tmp/frozen --catalogue "$GITHUB_WORKSPACE/catalogue-pinned" --built /tmp/built --out /tmp/qualification
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-targeted-national-inventory-not-certified
+          path: /tmp/qualification
+          if-no-files-found: warn
+          retention-days: 30
