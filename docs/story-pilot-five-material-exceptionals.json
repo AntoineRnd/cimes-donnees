@@ -1,0 +1,69 @@
+{
+  "registry_sha256": "6ac6fb55395d3ad23cd529bc448fe12dfcec8fdd34c1a7e431c67b8f45ab2db4",
+  "coverage_artifact_id": 16751518512,
+  "review_date": "2026-12-14",
+  "language": "fr",
+  "text_policy": "Original short factual drafts, no copied extracts; sources retained; editorial review required before publication. No rarity or catalogue mutation.",
+  "approved_texts": 0,
+  "records": [
+    {
+      "id": "a1356926076",
+      "name": "Fort de Planoise",
+      "qid": "Q1296575",
+      "status": "draft_review_required",
+      "identity": "name, type and municipality confirmed",
+      "text": "La construction du fort de Planoise commence en 1877, dans le contexte de la réorganisation des fortifications françaises après la guerre de 1870. Édifié sur une colline de Besançon, il reçoit aussi le nom de fort Moncey, en hommage au maréchal d’Empire originaire du Doubs. Il témoigne d’une époque où l’histoire de la ville était étroitement liée à celle de ses fortifications.",
+      "sources": [
+        "https://clespourlhistoire.ac-besancon.fr/une-ville-nouvelle-planoise/",
+        "https://fr.wikipedia.org/wiki/Fort_de_Planoise"
+      ]
+    },
+    {
+      "id": "a26964591",
+      "name": "Fort de Roppe",
+      "qid": "Q1438865",
+      "status": "draft_review_required",
+      "identity": "name and municipality confirmed",
+      "text": "Construit entre 1875 et 1877, le fort de Roppe appartient au patrimoine fortifié du pays de Belfort. Il est également connu sous le nom de fort Ney, en référence au maréchal Michel Ney. Son édification s’inscrit dans les transformations du paysage belfortain au lendemain de la guerre de 1870. Il constitue aujourd’hui un témoignage de l’histoire architecturale de cette période.",
+      "sources": [
+        "https://www.roppe.fr/commune.html",
+        "https://fr.wikipedia.org/wiki/Fort_de_Roppe"
+      ]
+    },
+    {
+      "id": "a357186618",
+      "name": "Fort de Koenigsmacker",
+      "qid": "Q823081",
+      "status": "draft_review_required",
+      "identity": "name, type and locality confirmed",
+      "text": "Le fort de Kœnigsmacker est édifié entre 1908 et 1914, alors que la Moselle appartient à l’Empire allemand. Son histoire rappelle les changements de souveraineté qui ont marqué cette région frontalière. Après le retour de la Moselle à la France, le site connaît une nouvelle période d’utilisation militaire, notamment dans les années 1930. Il est aussi lié aux événements de la Libération de 1944.",
+      "sources": [
+        "https://www.france-voyage.com/villes-villages/basse-ham-20979/fort-koenigsmacker-13707.htm",
+        "https://fr.wikipedia.org/wiki/Fort_de_K%C5%93nigsmacker"
+      ]
+    },
+    {
+      "id": "a477682380",
+      "name": "Fort de Plappeville",
+      "qid": "Q823056",
+      "status": "hold_qid_confirmation",
+      "identity": "historical place confirmed by municipality; exact QID not independently accessible",
+      "text": "Commencé en 1867 sous le Second Empire, le fort de Plappeville est terminé après l’annexion de la Moselle par l’Allemagne en 1871. Le maire de l’époque, Louis Viansson-Ponté, avait souhaité que l’ouvrage porte le nom de sa commune. Son histoire reflète les changements de souveraineté de la région. Après la Seconde Guerre mondiale, il demeure utilisé par l’armée française jusqu’aux années 1990.",
+      "sources": [
+        "https://www.plappeville.fr/autour-du-fort/",
+        "https://rpn.univ-lorraine.fr/UOH/LEPALOR/co/b_03_a_09.html"
+      ]
+    },
+    {
+      "id": "n6565503410",
+      "name": "Chamaleon",
+      "qid": "Q1455960",
+      "status": "hold_identity_mismatch",
+      "identity": "Q1455960 describes a radar model, not the specific ruins; no site-specific historical text approved",
+      "text": null,
+      "sources": [
+        "https://www.wikidata.org/wiki/Q1455960"
+      ]
+    }
+  ]
+}
