@@ -43,7 +43,7 @@ def fields(headers):
     columns={norm(h):h for h in headers if h}
     aliases={"ref":("reference","ref"),"title":("titre editorial de la notice","titre editorial","tico","titre"),
              "deno":("denomination de l edifice","deno","denomination"),"other":("autre appellation de l edifice","appel"),
-             "coords":("coordonnees au format wgs84","coordonnees wgs84","coordonnees","geolocalisation","geo point 2d","coord"),
+             "coords":("coordonnees au format wgs84","coordonnees wgs84","coordonnees","geolocalisation","geo point 2d","coord","geoloc","coordonnees au format wgs 84"),
              "history":("historique","hist"),"century":("siecle de la campagne principale de construction","scle","siecle de construction"),
              "commune":("commune forme editoriale","commune forme index","commune","wcom","com"),
              "updated":("date de la derniere mise a jour","dmaj")}
@@ -58,7 +58,8 @@ def download(path):
     if d.get("license")!="lov2":raise ValueError("Unexpected source license: "+str(d.get("license")))
     r=[r for r in d["resources"] if r["id"]==RESOURCE and str(r.get("format","")).lower()=="csv"]
     if len(r)!=1:raise ValueError("Expected official CSV resource")
-    r=r[0];url=r["url"]
+    r=r[0];url=r.get("extras",{}).get("analysis:parsing:parquet_url")
+    if not isinstance(url,str) or not url.startswith("https://hydra.s3.rbx.io.cloud.ovh.net/parquet/") or not url.endswith("/"+RESOURCE+".parquet"):raise ValueError("No verified structured export for resource")
     if not url.startswith("https://"):raise ValueError("HTTPS required")
     h=hashlib.sha256();size=0
     with get(url) as f,path.open("wb") as target:
@@ -66,7 +67,11 @@ def download(path):
             size+=len(chunk)
             if size>250*1024*1024:raise ValueError("Unexpectedly large CSV")
             h.update(chunk);target.write(chunk)
-    return {"dataset":DATASET,"resource_id":RESOURCE,"resource_url":url,"sha256":h.hexdigest(),"bytes":size,"license":"Licence Ouverte 2.0","publisher":"Ministère de la Culture","last_modified":r.get("last_modified")}
+    with path.open("rb") as f:
+        if f.read(4)!=b"PAR1":raise ValueError("Downloaded file is not Parquet")
+        f.seek(-4,2)
+        if f.read(4)!=b"PAR1":raise ValueError("Incomplete Parquet file")
+    return {"dataset":DATASET,"resource_id":RESOURCE,"resource_url":url,"format":"parquet","original_resource_url":r["url"],"sha256":h.hexdigest(),"bytes":size,"license":"Licence Ouverte 2.0","publisher":"Ministère de la Culture","last_modified":r.get("last_modified")}
 def detect_schema(stream):
     # CSV notices contain long, quoted multiline historical texts. Sniffer
     # fails on truncated samples; only the header is needed for detection.
@@ -93,6 +98,24 @@ def rows(path):
             if None in row or any(row.get(v) is None for v in mapping.values() if v):
                 raise ValueError("Malformed CSV row at line "+str(reader.line_num))
             yield {k:(row.get(v) or "").strip() if v else "" for k,v in mapping.items()}
+def structured_value(value):
+    if value is None:return ""
+    if isinstance(value,(list,tuple)):return " ; ".join(structured_value(v) for v in value)
+    if isinstance(value,dict):
+        if "lat" in value and "lon" in value:return str(value["lat"])+","+str(value["lon"])
+        return json.dumps(value,ensure_ascii=False)
+    return str(value).strip()
+def parquet_rows(path):
+    import pyarrow.parquet as pq
+    parquet=pq.ParquetFile(path)
+    headers=parquet.schema_arrow.names
+    print("MERIMEE_PARQUET_HEADERS",headers,flush=True)
+    mapping=fields(headers)
+    print("MERIMEE_SCHEMA",mapping,"rows",parquet.metadata.num_rows,flush=True)
+    if not 20000<=parquet.metadata.num_rows<=100000:raise ValueError("Unexpected national row count")
+    for batch in parquet.iter_batches(batch_size=2048,columns=sorted({v for v in mapping.values() if v})):
+        for row in batch.to_pylist():
+            yield {k:structured_value(row.get(v)) if v else "" for k,v in mapping.items()}
 def compatible(p,r):
     cat=p.get("t2") if p.get("t2") in TYPES else p.get("c")
     words=set(norm(r["deno"]).split())
@@ -171,7 +194,8 @@ def main():
     targets=set(byid)-set(known)
     if not set(byid)<=set(places):raise ValueError("Missing place")
     source=download(args.csv)
-    matched,counts=match(places,targets,rows(args.csv))
+    matched,counts=match(places,targets,parquet_rows(args.csv))
+    if not counts.get('rows'):raise ValueError('No rows read from official structured export')
     for i,r in matched.items():r["rarity"]=byid[i]["rarity"]
     report={"registry_sha256":REGISTRY,"source":source,"existing_source_leads":dict(collections.Counter(r["rarity"] for r in known.values())),
             "new_merimee_leads":dict(collections.Counter(r["rarity"] for r in matched.values())),
