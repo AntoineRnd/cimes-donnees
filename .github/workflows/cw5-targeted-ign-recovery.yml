@@ -1,0 +1,156 @@
+name: CW5 targeted IGN recovery and owner audit
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-targeted-ign-recovery.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-targeted-ign-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-national-inventory-not-certified
+          path: /tmp/inventory
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-verified-IGN-cache
+          path: /tmp/cache
+      - name: Acquire only exact pending coordinates using reference GET15
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/recovery
+          PYTHONPATH=scripts python -u - <<'PY'
+          import json, pathlib, sqlite3, hashlib, shutil, math
+          from cw5_ign_post_benchmark import IGN, MODEL
+          root=pathlib.Path('/tmp/inventory')
+          out=pathlib.Path('/tmp/recovery')
+          prior=pathlib.Path('/tmp/cache')
+          sha=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+          demand=root/'ign-pending.sqlite'
+          digest='42f25df5a73374b76e149bf5152b3d84793b52d1b4735ab3b96de2ad0166cdcd'
+          assert sha(demand)==digest
+          meta=json.loads((root/'hybrid-report.json').read_text())
+          assert meta['pendingSha256']==digest and meta['groups']==119 and meta['publication'] is False
+          seed=json.loads((prior/'report.json').read_text())
+          assert seed['ignRows']==74891 and sha(prior/'ign.sqlite')==seed['ignSha256']
+          with sqlite3.connect(demand.resolve().as_uri()+'?mode=ro',uri=True) as db:
+              assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+              rows=db.execute('select lat,lon from demand order by lat,lon').fetchall()
+          assert len(rows)==26198
+          shutil.copyfile(prior/'ign.sqlite',out/'ign.sqlite')
+          ign=IGN()
+          db=sqlite3.connect(out/'ign.sqlite')
+          assert db.execute('pragma quick_check').fetchall()==[('ok',)]
+          assert db.execute('select count(*) from terrain where model=?',(MODEL,)).fetchone()[0]==74891
+          report={'status':'running-not-certified','sourceRun':49275457486,'demandSha256':digest,'requested':len(rows),'processed':0,'validNew':0,'missing':0,'publication':False}
+          def save():
+              report['calls']=ign.calls
+              report['errors']=dict(ign.errors)
+              (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
+          save()
+          try:
+              sample=db.execute('select lat,lon,z from terrain where model=? order by lat,lon',(MODEL,)).fetchall()
+              witnesses=[sample[i*(len(sample)-1)//14] for i in range(15)]
+              values=ign.request([(y/1e7,x/1e7) for y,x,z in witnesses],'GET')
+              assert values==[z for y,x,z in witnesses],'Reference GET parity failed'
+              for i in range(0,len(rows),15):
+                  batch=rows[i:i+15]
+                  assert not any(db.execute('select 1 from terrain where model=? and lat=? and lon=?',(MODEL,y,x)).fetchone() for y,x in batch)
+                  values=ign.request([(y/1e7,x/1e7) for y,x in batch],'GET')
+                  good=[(MODEL,y,x,z) for (y,x),z in zip(batch,values) if z is not None and math.isfinite(z) and z>-9999]
+                  with db:
+                      db.executemany('insert into terrain values (?,?,?,?)',good)
+                  report['processed']+=len(batch)
+                  report['validNew']+=len(good)
+                  report['missing']+=len(batch)-len(good)
+                  if report['processed']%300==0 or i+15>=len(rows):
+                      save()
+                      print('CW5_TARGETED_IGN_PROGRESS',json.dumps(report),flush=True)
+                  if ign.errors.get('429') or sum(ign.errors.values())>=3:
+                      raise RuntimeError('Provider degradation: stopped, preserve checkpoint')
+              report['status']='acquired-not-certified'
+          except Exception as e:
+              report['status']='partial-not-certified'
+              report['error']=str(e)[:300]
+              raise
+          finally:
+              db.close()
+              report['ignSha256']=sha(out/'ign.sqlite')
+              report['ignRows']=74891+report['validNew']
+              save()
+              print('CW5_TARGETED_IGN_RESULT',json.dumps(report),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-targeted-IGN-checkpoint-not-certified
+          path: /tmp/recovery/
+          if-no-files-found: warn
+          retention-days: 30
+  owner-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c5fe684ba97e2607b8fba6da49b236f182834879
+          sparse-checkout: |
+            data/*/lieux/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - name: Locate both excluded summit owners and adjacent inventory without changing the gate
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/owners
+          python - <<'PY'
+          import pathlib,json,math,hashlib
+          p=pathlib.Path('/tmp/frozen/shard-plan.json')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='d436b6609b8008006a704c52752f758958218782e7e202be28ce49890f1c9f28'
+          plan=json.loads(p.read_text())
+          owners={o:s for s,values in plan['shards'].items() for o in values}
+          targets={'n1221402446':'s186_26','n577180140':'s170_3'}
+          rows={k:[] for k in targets}
+          for f in pathlib.Path('data').glob('*/lieux/*.json'):
+              if f.name=='index.json':continue
+              for x in json.loads(f.read_text()).get('elements',[]):
+                  if x.get('id') not in targets:continue
+                  y,z=x['lat'],x['lon']
+                  a,b=math.floor(y*4),math.floor(z*4)
+                  owner=f's{a}_{b}'
+                  assert owner==targets[x['id']]
+                  rows[x['id']].append({'place':x,'file':str(f),'owner':owner,'listedEmpty':owner in plan['empty'],'neighborOwners':{f's{i}_{j}':owners.get(f's{i}_{j}') for i in range(a-1,a+2) for j in range(b-1,b+2)}})
+          assert all(rows.values())
+          report={'status':'owner-audit-only-not-certified','publication':False,'places':rows}
+          pathlib.Path('/tmp/owners/report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+          print('CW5_OWNER_AUDIT',json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-two-outside-owners-audit
+          path: /tmp/owners
+          if-no-files-found: warn
+          retention-days: 30
