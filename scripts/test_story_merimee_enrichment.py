@@ -1,5 +1,5 @@
 import unittest
-from story_merimee_enrichment import distinct,fields,parse_point,period,match
+from story_merimee_enrichment import distinct,fields,parse_point,period,match,norm
 class MerimeeTests(unittest.TestCase):
     def setUp(self):
         self.p={"n":"Église Saint-Martin","c":"eglise","lat":45.0,"lon":4.0}
@@ -15,6 +15,11 @@ class MerimeeTests(unittest.TestCase):
             self.assertFalse(match({"n1":self.p},{"n1"},[r])[0])
         self.assertFalse(match({"n1":self.p,"n2":dict(self.p)},{"n1"},[self.r])[0])
         self.assertFalse(match({"n1":self.p},{"n1"},[self.r,{**self.r,"ref":"PA00123457"}])[0])
+    def test_apostrophes_and_official_underscore_headers(self):
+        self.assertEqual(norm("Dénomination de l’édifice"),norm("Denomination_de_l_edifice"))
+        self.assertEqual(norm("Château d’Œuilly"),norm("Chateau d'Oeuilly"))
+        m=fields(["Reference","Titre_editorial_de_la_notice","Denomination_de_l_edifice","coordonnees_au_format_WGS84","Historique","Siecle_de_la_campagne_principale_de_construction"])
+        self.assertEqual(m["deno"],"Denomination_de_l_edifice")
     def test_schema_and_period(self):
         m=fields(["Reference","Titre éditorial de la notice","Dénomination de l’édifice","Coordonnées au format WGS84","Historique","Siècle de la campagne principale de construction"])
         self.assertEqual(m["ref"],"Reference")
