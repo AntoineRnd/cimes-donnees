@@ -1,4 +1,4 @@
-name: PHOTO - controle final langues et seuils rarete
+name: PHOTO - reprise prioritaire langues exceptionnelles
 on:
   push:
     branches: [essai-photos-panel-diversifie]
@@ -50,10 +50,16 @@ jobs:
           run-id: 49168471407
           github-token: ${{ github.token }}
           path: /tmp/direct
-      - name: Verify decision-relevant sitelinks without bypassing maxlag
+      - uses: actions/download-artifact@v4
+        with:
+          name: rarity-closure-audit-not-live
+          run-id: 49275747443
+          github-token: ${{ github.token }}
+          path: /tmp/prior-closure
+      - name: Verify exceptional boundary and witnesses first, respecting maxlag
         run: |
           test "$(git -C atlas-pinned rev-parse HEAD)" = f286448a96c1d44420cbfac1b6139e38d3b81b06
-          python -u scripts/photo_rarity_closure_audit.py --atlas-root atlas-pinned --direct /tmp/direct --preview /tmp/preview --output rarity-closure-audit
+          python -u scripts/photo_rarity_closure_audit.py --atlas-root atlas-pinned --direct /tmp/direct --preview /tmp/preview --output rarity-closure-audit --prior /tmp/prior-closure --scope exceptional --max-batches 60 --backoff 300
       - uses: actions/upload-artifact@v4
         if: always()
         with:
