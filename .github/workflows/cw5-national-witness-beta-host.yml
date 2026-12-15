@@ -1,0 +1,104 @@
+name: CW5 national witness internal beta hosting
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-national-witness-beta-host.yml
+      - scripts/cw5-national-witness-beta-upload.py
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cw5-national-witness-beta-host
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Confirm exact successful prerequisites
+        run: |
+          set -euo pipefail
+          for run in 49321732852 49355876403 49386907216; do
+            test "$(gh api repos/AntoineRnd/cimes-donnees/actions/runs/$run --jq .conclusion)" = success
+          done
+          python -m py_compile scripts/cw5-national-witness-beta-upload.py
+          # App-side independent run 49404727022 and replay 49404432097 were
+          # independently inspected: 162/200 and 176/200, no technical errors.
+          # Coverage targets not met; internal device candidate only, never certified-live.
+          python -m py_compile scripts/cw5-final-qualification-index.py
+          df -h /tmp
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49275457486
+          github-token: ${{ github.token }}
+          name: CW5-hybrid-frozen-inputs
+          path: /tmp/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49305339550
+          github-token: ${{ github.token }}
+          name: CW5-targeted-national-inventory-not-certified
+          path: /tmp/inventory
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49321732852
+          github-token: ${{ github.token }}
+          name: CW5-national-scope-verification-not-live
+          path: /tmp/scope
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49386907216
+          github-token: ${{ github.token }}
+          name: CW5-inter-region-plan-c-complete-not-live
+          path: /tmp/border
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49305339550
+          github-token: ${{ github.token }}
+          name: CW5-targeted-rebuild-plan
+          path: /tmp/selected
+      - name: Restore only the final version of each built group (no regeneration)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/built
+          PYTHONPATH=scripts python - <<'PY'
+          import json,pathlib
+          from cw5_national_staged_batches import batch_plan,PILOTS
+          groups=batch_plan(pathlib.Path('/tmp/frozen'))
+          selected={g['id'] for g in json.loads(pathlib.Path('/tmp/selected/selected.json').read_text())['include']}
+          assert len(groups)==119 and selected<={g['id'] for g in groups}
+          with open('/tmp/downloads.tsv','w') as f:
+              for g in groups:
+                  i=g['id']
+                  if i in selected:f.write(f'49305339550 CW5-recovered-built-{i} CW5-hybrid-built-{i}\n')
+                  else:f.write(f'49275457486 CW5-hybrid-built-{i} CW5-hybrid-built-{i}\n')
+              for i in sorted(PILOTS):f.write(f'49164440080 CW5-pilot-built-{i}-not-certified CW5-pilot-built-{i}-not-certified\n')
+          PY
+          export GH_REPO=AntoineRnd/cimes-donnees
+          cat /tmp/downloads.tsv | xargs -P 5 -n 3 bash -c 'set -euo pipefail; for attempt in 1 2 3; do if gh run download "$0" -n "$1" -D "/tmp/built/$2"; then exit 0; fi; rm -rf "/tmp/built/$2"; sleep 3; done; exit 1'
+      - name: Assemble and authenticate the exact 1594 packs
+        run: |
+          PYTHONPATH=scripts python -u scripts/cw5-final-qualification-index.py --frozen /tmp/frozen --inventory /tmp/inventory --scope /tmp/scope --border /tmp/border --built /tmp/built --out /tmp/qualification
+      - name: Install existing R2 upload client
+        run: python -m pip install 'boto3>=1.37,<2'
+      - name: Stage exact witnessed national version and verify public ranges
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          PYTHONUNBUFFERED: '1'
+        run: PYTHONPATH=scripts python -u scripts/cw5-national-witness-beta-upload.py --release /tmp/qualification --out /tmp/host/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CW5-national-witness-beta-host-not-live
+          path: /tmp/host/report.json
+          if-no-files-found: warn
+          retention-days: 30
