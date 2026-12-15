@@ -1,0 +1,24 @@
+name: CW5 national witness public host gate
+on:
+  push:
+    branches: [essai-cw5-terrain-post]
+    paths:
+      - .github/workflows/cw5-national-witness-host-gate.yml
+      - scripts/cw5-national-witness-host-gate.py
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - run: python -u scripts/cw5-national-witness-host-gate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CW5-national-witness-public-host-gate-not-live
+          path: /tmp/host/report.json
+          retention-days: 30
