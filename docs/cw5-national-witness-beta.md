@@ -14,7 +14,7 @@ The existing public app and its live flag stay unchanged.
 - Assemble only existing verified packs; do not rebuild. Host under a new immutable
   prefix derived from the exact index hash on the already configured R2 bucket.
   Do not overwrite or delete the older candidate. Guard: projected bucket size
-  <=8 GB; this is a bucket-level bound, not a guarantee of account-wide charges.
+  <=18 GB (revised with user agreement after the 14.18 GB inventory; projected 16.45 GB). Preserve every source and both networks. This is a bucket-level bound, not a guarantee of account-wide charges. The cap has no effect on iPhone package size.
   No new bucket/service, no account configuration changes.
 - Verify every uploaded object's full hash, then the index, then actual HTTPS
   CORS and Range reads. If the host rejects the new prefix, stop and keep current app.

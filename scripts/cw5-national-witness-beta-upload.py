@@ -7,7 +7,8 @@ from atlas_walk_cw5_stage_release import sha, check_pack
 
 ROOT="c40695b91ae6ede63c03a86b3d1a92e4bccae7cc2ad439fb0e4a363f6892c6d8"
 VERSION=ROOT
-BUCKET_MAX_BYTES=8_000_000_000
+# Preserve reconstruction sources and both immutable releases; user approved a bounded increase.
+BUCKET_MAX_BYTES=18_000_000_000
 CATALOGUE="c5fe684ba97e2607b8fba6da49b236f182834879"
 BUCKET="cimes-atlas"
 PREFIX="cw5/"+VERSION+"/"
