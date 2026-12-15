@@ -15,6 +15,8 @@ P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
+P.add_argument('--catalogue-root',default='data')
+P.add_argument('--national-sample',action='store_true',help='Deterministic regional/category sample of missing references')
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
 errors=collections.Counter()
@@ -30,6 +32,8 @@ def request(url,params):
             return json.load(r)
     except Exception as e:
         errors[type(e).__name__]+=1
+        if getattr(e,'code',None) in (429,503):
+            time.sleep(60)
         return {}
 def norm(s):
     return re.sub(r'[^a-z0-9 ]',' ',unicodedata.normalize('NFKD',s.lower()).encode('ascii','ignore').decode())
@@ -130,7 +134,7 @@ def search(p):
             md=ii.get('extmetadata',{})
             lic=md.get('LicenseShortName',{}).get('value','')
             artist=md.get('Artist',{}).get('value','')
-            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=150 and artist and re.fullmatch(r'CC BY(?:-SA)? [1-4]\.0|CC0|Public domain',lic,re.I):
+            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain|Domaine public',lic,re.I):
                 file=page['title'].removeprefix('File:')
                 sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
                 quality=classify(p,file,sources,md)
@@ -149,7 +153,7 @@ def search(p):
         for row in j.get('results',[]):
             out.append({'source':'openverse','title':row.get('title'),'page':row.get('foreign_landing_url'),'lic':row.get('license'),'quality':'weak','review_required':True})
     return out
-paths=sorted(pathlib.Path('data').glob('*/lieux/*.json' if a.national else a.region+'/lieux/*.json'))
+paths=sorted(pathlib.Path(a.catalogue_root).glob('*/lieux/*.json' if a.national else a.region+'/lieux/*.json'))
 places={}
 for path in paths:
     if path.name=='index.json':continue
@@ -157,11 +161,28 @@ for path in paths:
         if a.grenoble and distance(p)>10:continue
         if a.diverse and distance(p)>45:continue
         if a.name and norm(a.name).strip() not in norm(p.get('n','')):continue
-        places.setdefault(str(p['id']),p)
+        places.setdefault(str(p['id']),dict(p, audit_region=path.parent.parent.name))
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
 queue=sorted((missing if a.missing_only else places.values()),key=lambda p:(bool(p.get('img')),str(p['id'])))
-if a.diverse:
+if a.national_sample:
+    import hashlib
+    groups=collections.defaultdict(list)
+    for p in queue:
+        if not p.get('img') and p.get('n') and not p.get('unnamed'):
+            groups[(p['audit_region'],str(p.get('f') or 'autre'))].append(p)
+    for g in groups.values():
+        g.sort(key=lambda p:hashlib.sha256(('photo-v2:'+str(p['id'])).encode()).hexdigest())
+    keys=sorted(groups)
+    queue=[]
+    from collections import deque
+    groups={k:deque(v) for k,v in groups.items()}
+    active=deque(keys)
+    while active and len(queue)<a.offset+a.limit:
+        k=active.popleft()
+        queue.append(groups[k].popleft())
+        if groups[k]:active.append(k)
+elif a.diverse:
     import hashlib
     groups=collections.defaultdict(list)
     for p in queue:
@@ -179,7 +200,7 @@ if a.diverse:
             if groups[k]: queue.append(groups[k].pop(0))
 for p in queue[a.offset:a.offset+a.limit]:
     candidates=search(p)
-    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
+    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'region':p.get('audit_region'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
     if len(rows)%20==0:print('Reviewed candidates for',len(rows),flush=True)
     if sum(errors.values())>=30:break
 report={'total':len(places),'existing_references':len(places)-len(missing),'searched':len(rows),'with_candidates':sum(bool(r['candidates']) for r in rows),'errors':dict(errors),'results':rows}
@@ -195,7 +216,11 @@ report['missing_without_candidates']=sum(not r['existing'] and not r['candidates
 report['offset']=a.offset
 report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
-report['sample_mode']='diverse_categories_within_45km' if a.diverse else 'default'
+report['sample_mode']='national_region_family_balanced' if a.national_sample else 'diverse_categories_within_45km' if a.diverse else 'default'
+report['sample_regions']=dict(collections.Counter(r['region'] for r in rows))
+report['sample_families']=dict(collections.Counter(r['family'] for r in rows))
+report['requested']=a.limit
+report['complete']=len(rows)==a.limit
 report['sample_types']=dict(collections.Counter(r['type'] for r in rows))
 # A local HTML contact sheet makes visual review possible without downloading
 # any image into the app. No candidate is approved by creating this sheet.
