@@ -1,0 +1,55 @@
+name: PHOTO V2 - national sample
+on:
+  push:
+    branches: [essai-photo-v2-national]
+    paths: ['.github/workflows/photo-v2-national.yml', 'scripts/photo_audit.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/essai-photo-v2-national'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: enrichi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate scripts
+        run: python -m py_compile scripts/photo_audit.py scripts/photo_title_search.py
+      - name: National missing-photo sample (1000)
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --national-sample --missing-only --direct-category --title-search --limit 1000
+      - name: Report coverage and completeness
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p=pathlib.Path('photo-audit.json')
+          if not p.exists():
+              raise SystemExit('No report generated')
+          r=json.loads(p.read_text())
+          keys=['total','existing_references','searched','requested','complete','missing_with_review_candidates','missing_with_weak_only','missing_without_candidates','new_priority_places','errors','sample_regions','sample_families','automatically_approved']
+          summary={k:r.get(k) for k in keys}
+          print(json.dumps(summary,ensure_ascii=False,indent=2))
+          import os
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## PHOTO V2: candidate audit (not published photos)\n\n```json\n'+json.dumps(summary,ensure_ascii=False,indent=2)+'\n```\n')
+          if not r['complete']: raise SystemExit('Incomplete sample: inspect errors before interpreting')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v2-national-audit
+          path: |
+            photo-audit.json
+            photo-review.html
