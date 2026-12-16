@@ -1,8 +1,5 @@
 name: PHOTO V2 - national sample
 on:
-  push:
-    branches: [essai-photo-v2-national]
-    paths: ['.github/workflows/photo-v2-national.yml', 'scripts/photo_audit.py']
   workflow_dispatch:
 permissions:
   contents: read
