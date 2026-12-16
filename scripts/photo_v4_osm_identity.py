@@ -7,7 +7,8 @@ from photo_v4_recover import load_frozen,coords,distance
 from rarity_frozen_delivery import EXPECTED
 from photo_v4_heritage_pilot import norm
 LABELS=("classique","remarquable","exceptionnelle")
-KEYS=("ref:mhs","wikidata","wikimedia_commons","image","subject:wikidata","wikipedia","commons","heritage","heritage:operator","name","name:fr","official_name","alt_name")
+FILTER_KEYS=("ref:mhs","wikidata","wikimedia_commons","image","subject:wikidata")
+KEYS=FILTER_KEYS+("wikipedia","commons","heritage","heritage:operator","name","name:fr","official_name","alt_name")
 SOURCE_SHA="bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a"
 def osm_id(k):
     m=re.fullmatch(r"([nwra])([1-9]\d*)",str(k))
@@ -65,35 +66,40 @@ def main():
         else:unsupported.append(k)
     for k,v in aliases.items():
         if v in rarity and (raw:=osm_id(k)):originals[raw].append(k)
-    work=a.output/"wanted-osm-ids.txt";work.write_text("\n".join(sorted(originals))+"\n")
     subset=a.output/"selected.osm.pbf"
-    # The pinned snapshot is not a history file. -H disables getid's all-IDs-found
-    # requirement; real I/O or parsing failures still propagate. Selected rejects
-    # duplicate object versions and the missing IDs are measured explicitly below.
-    subprocess.run(["osmium","getid","--with-history","-i",str(work),"-o",str(subset),"--overwrite",str(a.snapshot)],check=True)
+    # No geometry is needed. Omit referenced nodes/members to read the national
+    # source only once. An unmatched catalogue ID may exist without these tags.
+    subprocess.run(["osmium","tags-filter","--omit-referenced","-o",str(subset),"--overwrite",str(a.snapshot),*("nwr/"+key for key in FILTER_KEYS)],check=True)
+    subset_bytes=subset.stat().st_size
     h=Selected(set(originals));h.apply_file(str(subset),locations=False)
-    assert h.rows and set(h.rows)<=set(originals),"Empty or unexpected OSM selection"
-    missing_objects=sorted(set(originals)-set(h.rows))
-    (a.output/"missing-osm-objects.json").write_text(json.dumps(missing_objects))
-    print("OSM_OBJECT_RECONCILIATION",json.dumps({"requested":len(originals),"found":len(h.rows),"missing":len(missing_objects)}),flush=True)
-    assert len(h.rows)+len(missing_objects)==len(originals)
-    subset.unlink();work.unlink()
+    assert h.rows and set(h.rows)<=set(originals),"Empty or unexpected tagged selection"
+    unjoined=sorted(set(originals)-set(h.rows))
+    (a.output/"objects-without-tagged-match.json").write_text(json.dumps(unjoined))
+    assert len(h.rows)+len(unjoined)==len(originals)
+    print("OSM_TAG_JOIN",json.dumps({"requested":len(originals),"tagged_matches":len(h.rows),"without_tagged_match":len(unjoined),"filtered_bytes":subset_bytes}),flush=True)
+    subset.unlink()
     heritage=collections.defaultdict(list)
     for r in json.loads(a.heritage.read_text()):
         heritage[r["ref"]].append(r)
     rows=[];stats=collections.Counter();by_tier=collections.defaultdict(collections.Counter)
-    known_controls=[];wlm_controls=[];direct_new=[];wlm_new=[]
+    known_controls=[];wlm_controls=[];direct_new=[];wlm_new=[];area_controls=[];qid_controls=[]
     for k,v in rarity.items():
         place=places[k];raw=osm_id(k);row=h.rows.get(raw);tier=LABELS[v];t=by_tier[tier]
         missing=not bool(place.get("img"));t["total"]+=1;t["missing_reference"]+=missing
         if not row:
-            t["not_found_in_snapshot"]+=1;stats["not_found_in_snapshot"]+=1;continue
+            t["no_tagged_match"]+=1;stats["no_tagged_match"]+=1;continue
         status=identity(place,row);stats[status]+=1;t[status]+=1
         tags=row["tags"]
         e={"id":k,"name":place.get("n"),"rarity":tier,"existing":place.get("img"),"catalogue_wd":place.get("wd"),"identity":status,**row}
         rows.append(e)
-        if status!="confirmed":continue
         rr=refs(tags.get("ref:mhs"));qq=qids(tags.get("wikidata"));direct=images(tags)
+        for field,present in (("merimee",bool(rr)),("wikidata",bool(qq)),("direct_image",bool(direct))):
+            if present:t[field+"_raw"]+=1
+        if status!="confirmed":continue
+        if place.get("wd") and place["wd"] in qq:
+            witness={"id":k,"osm_id":raw,"name":place.get("n"),"known_qid":place["wd"],"source_qids":qq}
+            qid_controls.append(witness)
+            if k.startswith("a"):area_controls.append(witness)
         for field,present,old in (("merimee",bool(rr),bool(place.get("ref:mhs"))),("wikidata",bool(qq),bool(place.get("wd"))),("direct_image",bool(direct),False),("commons_tag",bool(tags.get("wikimedia_commons")),False),("subject_wikidata",bool(qids(tags.get("subject:wikidata"))),False)):
             if present:
                 t[field]+=1
@@ -111,11 +117,13 @@ def main():
             elif any(file_key(x["file"])==file_key(place["img"]) for x in hs):wlm_controls.append(d)
     # Evidence may include an alias but it is never auto-promoted to the canonical record.
     alias_rows=[{"alias":k,"canonical":v,**h.rows[raw]} for k,v in aliases.items() if v in rarity and (raw:=osm_id(k)) in h.rows]
-    summary={"frozen_sha256":EXPECTED,"snapshot_sha256":SOURCE_SHA,"catalogue_count":len(rarity),"requested_osm_objects":len(originals),"objects_found":len(h.rows),"objects_missing":len(missing_objects),"unsupported_ids":len(unsupported),"identity_counts":dict(stats),"by_rarity":{k:dict(v) for k,v in by_tier.items()},"direct_missing_candidates":len(direct_new),"heritage_missing_candidates":len(wlm_new),"unique_new_candidates":len({x["id"] for x in direct_new+wlm_new}),"known_direct_photo_controls":len(known_controls),"known_heritage_photo_controls":len(wlm_controls),"alias_evidence":len(alias_rows),"public_osm_requests":0,"wikidata_requests":0,"commons_requests":0,"validated":0,"published":0}
-    for name,obj in (("summary.json",summary),("osm-tags.json",rows),("alias-evidence.json",alias_rows),("direct-candidates.json",direct_new),("heritage-candidates.json",wlm_new),("direct-positive-controls.json",known_controls),("heritage-positive-controls.json",wlm_controls)):
+    percentages={tier:{field:{"all_pct":round(100*t[field]/t["total"],3),"missing_pct":round(100*t[field+"_missing"]/t["missing_reference"],3) if t["missing_reference"] else 0} for field in ("merimee","wikidata","direct_image")} for tier,t in by_tier.items()}
+    summary={"frozen_sha256":EXPECTED,"snapshot_sha256":SOURCE_SHA,"catalogue_count":len(rarity),"requested_osm_objects":len(originals),"tagged_objects_joined":len(h.rows),"objects_without_tagged_match":len(unjoined),"filtered_bytes":subset_bytes,"unsupported_ids":len(unsupported),"identity_counts":dict(stats),"by_rarity":{k:dict(v) for k,v in by_tier.items()},"percentages_by_rarity":percentages,"known_qid_controls":len(qid_controls),"area_way_qid_controls":sum(r["osm_id"].startswith("w") for r in area_controls),"area_relation_qid_controls":sum(r["osm_id"].startswith("r") for r in area_controls),"direct_missing_candidates":len(direct_new),"heritage_missing_candidates":len(wlm_new),"unique_new_candidates":len({x["id"] for x in direct_new+wlm_new}),"known_direct_photo_controls":len(known_controls),"known_heritage_photo_controls":len(wlm_controls),"alias_evidence":len(alias_rows),"public_osm_requests":0,"wikidata_requests":0,"commons_requests":0,"validated":0,"published":0}
+    for name,obj in (("summary.json",summary),("osm-tags.json",rows),("alias-evidence.json",alias_rows),("direct-candidates.json",direct_new),("heritage-candidates.json",wlm_new),("direct-positive-controls.json",known_controls),("heritage-positive-controls.json",wlm_controls),("known-qid-controls.json",qid_controls),("area-qid-controls.json",area_controls)):
         (a.output/name).write_text(json.dumps(obj,ensure_ascii=False,separators=(",",":")))
     print(json.dumps(summary,ensure_ascii=False),flush=True)
-    assert stats["confirmed"]>=len(rarity)*.8,"Unexpected identity loss: review snapshot mismatch"
+    assert stats["confirmed"]>0 and qid_controls,"No catalogue QID controls recovered"
+    assert summary["area_way_qid_controls"]>0 and summary["area_relation_qid_controls"]>0,"Area decoding not confirmed against both real object types"
     assert known_controls,"No known direct photographs recovered"
     assert wlm_controls,"No known heritage photographs recovered"
 if __name__=="__main__":main()
