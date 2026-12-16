@@ -1,5 +1,8 @@
 name: PHOTO V2 - national sample
 on:
+  push:
+    branches: [essai-photo-v2-national]
+    paths: ['.github/workflows/photo-v2-national.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,10 +25,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate scripts
-        run: python -m py_compile scripts/photo_audit.py scripts/photo_title_search.py
-      - name: National missing-photo sample (1000)
+        run: python -m py_compile scripts/photo_audit.py scripts/photo_title_search.py scripts/photo_identity_v2.py
+      - name: Identity regression tests
+        run: python -m unittest discover -s scripts -p test_photo_identity_v2.py -v
+      - name: National missing-photo sample (1000) - identity V2
         run: |
-          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --national-sample --missing-only --direct-category --title-search --limit 1000
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --national-sample --missing-only --direct-category --title-search --identity-v2 --limit 1000
       - name: Report coverage and completeness
         if: always()
         run: |
@@ -35,18 +40,22 @@ jobs:
           if not p.exists():
               raise SystemExit('No report generated')
           r=json.loads(p.read_text())
-          keys=['total','existing_references','searched','requested','complete','missing_with_review_candidates','missing_with_weak_only','missing_without_candidates','new_priority_places','errors','sample_regions','sample_families','automatically_approved']
+          keys=['total','existing_references','searched','requested','complete','missing_with_review_candidates','missing_with_weak_only','missing_without_candidates','new_priority_places','errors','sample_regions','sample_families','automatically_approved','identity_v2']
           summary={k:r.get(k) for k in keys}
           print(json.dumps(summary,ensure_ascii=False,indent=2))
           import os
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
               f.write('## PHOTO V2: candidate audit (not published photos)\n\n```json\n'+json.dumps(summary,ensure_ascii=False,indent=2)+'\n```\n')
-          if not r['complete']: raise SystemExit('Incomplete sample: inspect errors before interpreting')
+          if not r['complete'] or r['errors']: raise SystemExit('Incomplete or errored sample: inspect before interpreting')
+          if not r['identity_v2']: raise SystemExit('Expected new identity engine')
+          unresolved=[{k:row.get(k) for k in ('id','name','type','family','region','lat','lon')} for row in r['results'] if not row['candidates']]
+          pathlib.Path('photo-no-candidates.json').write_text(json.dumps(unresolved,ensure_ascii=False,indent=2))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: photo-v2-national-audit
+          name: photo-v2-national-identity-audit
           path: |
             photo-audit.json
             photo-review.html
+            photo-no-candidates.json
