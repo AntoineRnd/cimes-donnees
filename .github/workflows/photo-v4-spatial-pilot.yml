@@ -27,9 +27,11 @@ jobs:
       - name: Validate parser, radius and name safeguards
         run: |
           PYTHONPATH=scripts python3 - <<'PY'
-          from photo_v4_spatial_pilot import row_pattern,EXPECTED_COLS,sphere,chord,tokens
+          from photo_v4_spatial_pilot import row_pattern,EXPECTED_COLS,sphere,chord,tokens,insert_body
           import numpy as np
           body=b"(1,42,'earth',1,45.00000000,5.00000000,NULL,'camera','a,b (c)',NULL,NULL,4500,500),(2,43,'earth',0,4.5e1,5.0,NULL,'object',NULL,NULL,NULL,4500,500)"
+          assert insert_body(b'INSERT INTO `geo_tags` VALUES'+body+b';\n')==body
+          assert insert_body(b'INSERT INTO `geo_tags` VALUES '+body+b';\n')==body
           rows=list(row_pattern(EXPECTED_COLS).finditer(body))
           assert len(rows)==2 and rows[0]['gt_page_id']==b'42' and rows[0]['gt_type']==b"'camera'"
           assert rows[0].start()==0 and rows[-1].end()==len(body)
