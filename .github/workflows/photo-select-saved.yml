@@ -18,14 +18,14 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16991534906/zip" > /tmp/reviews.zip
           unzip -q /tmp/reviews.zip -d saved
-      - name: Select strongly corroborated candidates
+      - name: Select expanded candidates for visual review
         run: |
           python3 scripts/photo_select_saved.py saved/review-queue.json selection.json
           python3 - <<'PY'
           import json
           r=json.load(open('selection.json'))
           assert len(r)==287 and len({x['id'] for x in r})==287
-          assert all(x['status'] in ('strong_metadata_visual_pending','manual_review') for x in r)
+          assert all(x['status'] in ('visual_pending','manual_review') for x in r)
           PY
       - uses: actions/upload-artifact@v4
         with:
