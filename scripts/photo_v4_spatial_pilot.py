@@ -26,6 +26,13 @@ def row_pattern(cols):
         else:p=rb"(?:"+SQL_STRING+rb"|NULL)"
         parts.append(b"(?P<"+col.encode()+b">"+p+b")")
     return re.compile(rb"\("+b",".join(parts)+rb"\)")
+def insert_body(line):
+    # mysqldump writes VALUES( ... ), not necessarily VALUES ( ... ).
+    m=re.match(rb"^INSERT\s+INTO\s+\x60?geo_tags\x60?\s+VALUES\s*(?=\()",line,re.I)
+    if not m:raise ValueError(f"Unknown geo_tags INSERT prefix: {line[:160]!r}")
+    body=line[m.end():].strip()
+    if not body.endswith(b";"):raise ValueError("Unexpected multiline or incomplete INSERT")
+    return body[:-1].rstrip()
 def read_geo(path,out):
     cols=[];in_schema=False;pattern=None;stats=collections.Counter();types=collections.Counter()
     with gzip.open(path,"rb") as stream,gzip.open(out,"wt",encoding="utf-8") as dest:
@@ -40,7 +47,7 @@ def read_geo(path,out):
             if pattern is None:
                 pattern=row_pattern(cols)
                 print('COMMONS_SQL_SCHEMA',json.dumps(cols),flush=True)
-            body=line.split(b" VALUES ",1)[1].strip().rstrip(b";")
+            body=insert_body(line)
             end=0
             for m in pattern.finditer(body):
                 assert body[end:m.start()] in (b"",b","),f"Unparsed geotag SQL row near offset {end}: {body[end:end+240]!r}"
