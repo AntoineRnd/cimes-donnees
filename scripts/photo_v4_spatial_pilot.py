@@ -20,7 +20,8 @@ def row_pattern(cols):
     parts=[]
     for col in cols:
         if col in ("gt_lat","gt_lon"):p=NUM
-        elif col in ("gt_id","gt_page_id","gt_lat_int","gt_lon_int"):p=INTEGER
+        elif col in ("gt_id","gt_page_id"):p=INTEGER
+        elif col in ("gt_lat_int","gt_lon_int"):p=rb"(?:"+INTEGER+rb"|NULL)"
         elif col=="gt_primary":p=rb"[01]"
         elif col=="gt_dim":p=rb"(?:"+NUM+rb"|NULL)"
         else:p=rb"(?:"+SQL_STRING+rb"|NULL)"
