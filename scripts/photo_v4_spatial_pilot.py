@@ -26,16 +26,40 @@ def row_pattern(cols):
         else:p=rb"(?:"+SQL_STRING+rb"|NULL)"
         parts.append(b"(?P<"+col.encode()+b">"+p+b")")
     return re.compile(rb"\("+b",".join(parts)+rb"\)")
-def insert_body(line):
-    # mysqldump writes VALUES( ... ), not necessarily VALUES ( ... ).
-    m=re.match(rb"^INSERT\s+INTO\s+\x60?geo_tags\x60?\s+VALUES\s*(?=\()",line,re.I)
-    if not m:raise ValueError(f"Unknown geo_tags INSERT prefix: {line[:160]!r}")
-    body=line[m.end():].strip()
-    if not body.endswith(b";"):raise ValueError("Unexpected multiline or incomplete INSERT")
-    return body[:-1].rstrip()
+INSERT_PREFIX=re.compile(rb"^INSERT\s+INTO\s+\x60?geo_tags\x60?\s+VALUES\s*",re.I)
+def insert_chunks(lines):
+    """Stream multiline dumps without holding the entire statement in RAM."""
+    active=False
+    for line in lines:
+        if not active:
+            if not line.startswith(b"INSERT INTO "):continue
+            m=INSERT_PREFIX.match(line)
+            if not m:raise ValueError(f"Unknown geo_tags INSERT prefix: {line[:160]!r}")
+            active=True
+            line=line[m.end():]
+        body=line.strip()
+        if not body:continue
+        terminal=body.endswith(b";")
+        if terminal:body=body[:-1].rstrip()
+        # A dump tuple line can end with a comma. Inner SQL quotes are handled by row_pattern.
+        if body.endswith(b","):body=body[:-1].rstrip()
+        if body:yield body
+        if terminal:active=False
+    assert not active,"Incomplete SQL INSERT at EOF"
+def parse_geo_rows(lines,cols):
+    pattern=row_pattern(cols)
+    for body in insert_chunks(lines):
+        end=0
+        for m in pattern.finditer(body):
+            assert body[end:m.start()].strip() in (b"",b","),f"Unparsed geotag SQL row near offset {end}: {body[end:end+240]!r}"
+            end=m.end()
+            yield m
+        assert end==len(body),f"Incomplete SQL parsing near {end}: {body[end:end+240]!r}"
 def read_geo(path,out):
-    cols=[];in_schema=False;pattern=None;stats=collections.Counter();types=collections.Counter()
+    import itertools
+    cols=[];in_schema=False;stats=collections.Counter();types=collections.Counter()
     with gzip.open(path,"rb") as stream,gzip.open(out,"wt",encoding="utf-8") as dest:
+        first=None
         for line in stream:
             if line.startswith(b"CREATE TABLE"):
                 in_schema=True
@@ -43,23 +67,20 @@ def read_geo(path,out):
                 m=re.match(rb"\s*\x60(gt_[a-z_]+)\x60",line)
                 if m:cols.append(m[1].decode())
                 if line.startswith(b")"):in_schema=False
-            if not line.startswith(b"INSERT INTO "):continue
-            if pattern is None:
-                pattern=row_pattern(cols)
-                print('COMMONS_SQL_SCHEMA',json.dumps(cols),flush=True)
-            body=insert_body(line)
-            end=0
-            for m in pattern.finditer(body):
-                assert body[end:m.start()] in (b"",b","),f"Unparsed geotag SQL row near offset {end}: {body[end:end+240]!r}"
-                end=m.end();stats["world_rows"]+=1
-                if m["gt_globe"]!=b"'earth'":continue
-                lat,lon=float(m["gt_lat"]),float(m["gt_lon"])
-                if not (41<=lat<=52 and -6<=lon<=10):continue
-                kind=m["gt_type"].strip(b"'").decode("utf-8",errors="replace")
-                r=[int(m["gt_page_id"]),lat,lon,kind,int(m["gt_primary"])]
-                dest.write(json.dumps(r,separators=(",",":"))+"\n")
-                stats["france_bbox_rows"]+=1;types[kind]+=1
-            assert end==len(body),f"Incomplete SQL parsing near {end}: {body[end:end+240]!r}"
+            if line.startswith(b"INSERT INTO "):
+                first=line
+                break
+        assert first is not None,"No geotag INSERT found"
+        print('COMMONS_SQL_SCHEMA',json.dumps(cols),flush=True)
+        for m in parse_geo_rows(itertools.chain([first],stream),cols):
+            stats["world_rows"]+=1
+            if m["gt_globe"]!=b"'earth'":continue
+            lat,lon=float(m["gt_lat"]),float(m["gt_lon"])
+            if not (41<=lat<=52 and -6<=lon<=10):continue
+            kind=m["gt_type"].strip(b"'").decode("utf-8",errors="replace")
+            r=[int(m["gt_page_id"]),lat,lon,kind,int(m["gt_primary"])]
+            dest.write(json.dumps(r,separators=(",",":"))+"\n")
+            stats["france_bbox_rows"]+=1;types[kind]+=1
     assert stats["world_rows"]>100000 and stats["france_bbox_rows"]>10000,dict(stats)
     return {**stats,"coordinate_types":dict(types)}
 def sphere(lat,lon):
