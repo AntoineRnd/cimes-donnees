@@ -1,0 +1,99 @@
+name: PHOTO V4 - recover original OSM metadata
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-osm-identity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v4-osm-identity
+  cancel-in-progress: false
+jobs:
+  recover-complete-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Recover all completed photo audit artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 16985594983 16989865895 16989901456 16992488764 17005050660 17006302164 17006463226 17016011466 17018961978; do
+            mkdir -p saved/$id
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+            unzip -q "/tmp/$id.zip" -d saved/$id
+          done
+          python3 scripts/photo_v4_recover.py --inputs saved --output recovered --frozen-registry rarity-frozen-v1.json --registry-sha256 6ac6fb55395d3ad23cd529bc448fe12dfcec8fdd34c1a7e431c67b8f45ab2db4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-v4-complete-history-frozen
+          path: recovered/
+  recover-osm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - name: Install local readers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python3 -m pip install 'osmium>=4,<5' 'boto3>=1.37,<2' 'beautifulsoup4>=4.12,<5'
+      - name: Verify native OSM and encoded area identities
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          from photo_v4_osm_identity import osm_id, identity, refs, images
+          assert osm_id('a160787')=='r80393'
+          assert osm_id('a110254832')=='w55127416'
+          assert osm_id('n123')=='n123' and osm_id('w123')=='w123'
+          assert osm_id('x123') is None
+          assert refs('PA00123456; PA00123457')==['PA00123456','PA00123457']
+          assert images({'wikimedia_commons':'File:Chateau.jpg'})==[{'file':'Chateau.jpg','tag':'wikimedia_commons'}]
+          assert identity({'n':'Test','lat':45,'lon':5},{'tags':{'name':'Test'},'lat':45,'lon':5})=='confirmed'
+          assert identity({'n':'Test','lat':45,'lon':5},{'tags':{'name':'Test'},'lat':46,'lon':5})=='distance_conflict'
+          assert identity({'n':'Test','wd':'Q1'},{'tags':{'name':'Test','wikidata':'Q2'}})=='qid_conflict'
+          PY
+      - name: Restore exact original CW5 national snapshot from existing private R2 object
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          python3 - <<'PY'
+          import boto3,os,hashlib
+          from botocore.config import Config
+          p='/tmp/france-261201.osm.pbf'
+          client=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],region_name='auto',config=Config(signature_version='s3v4',s3={'addressing_style':'path'},retries={'mode':'standard','total_max_attempts':3},request_checksum_calculation='when_required',response_checksum_validation='when_required'))
+          client.download_file(os.environ['R2_BUCKET'],'sources/osm/france-261201.osm.pbf',p)
+          with open(p,'rb') as f:actual=hashlib.file_digest(f,'sha256').hexdigest()
+          assert actual=='bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a','Wrong source snapshot'
+          print('Verified existing CW5 snapshot',os.path.getsize(p),actual)
+          PY
+      - name: Reuse saved heritage table (no new source requests)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17018303650/zip > /tmp/heritage.zip
+          unzip -q /tmp/heritage.zip -d heritage
+      - name: Extract exact identity tags in one local OSM pass
+        run: |
+          python3 -u scripts/photo_v4_osm_identity.py --catalogue reference --registry rarity-frozen-v1.json --snapshot /tmp/france-261201.osm.pbf --heritage heritage/heritage-table.json --output osm-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-original-osm-identity
+          path: osm-evidence/*.json
+          if-no-files-found: warn
