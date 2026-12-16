@@ -1,0 +1,37 @@
+name: Rarity frozen - exact delivery staging
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['rarity-frozen-v1.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: frozen-rarity-staging
+  cancel-in-progress: false
+jobs:
+  verify-and-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: atlas-v1-delivery
+          persist-credentials: false
+      - name: Validate exact registry and encode lossless shards
+        run: python3 scripts/rarity_frozen_delivery.py --source rarity-frozen-v1.json --old reference/atlas-v1-delivery --out atlas-frozen-2026-12-14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen-rarity-validated-staging
+          path: atlas-frozen-2026-12-14/
+      - name: Stage immutable candidate only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add atlas-frozen-2026-12-14
+          git diff --cached --quiet && exit 0
+          git commit -m "Stage verified 14 December frozen rarity (not activated)"
+          git push origin HEAD:essai-photo-v4-jointures
