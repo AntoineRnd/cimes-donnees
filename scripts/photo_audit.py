@@ -11,11 +11,13 @@ P.add_argument('--direct-category',action='store_true')
 P.add_argument('--title-search',action='store_true',help='Complement exact names with bounded title-token search')
 P.add_argument('--missing-only',action='store_true',help='Sample only places without a photo reference')
 from photo_title_search import title_query
+from photo_identity_v2 import discover as discover_v2, evidence_rank, subject_match
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
 P.add_argument('--catalogue-root',default='data')
+P.add_argument('--identity-v2',action='store_true',help='Use local subject categories, titles and all coordinates')
 P.add_argument('--national-sample',action='store_true',help='Deterministic regional/category sample of missing references')
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
@@ -38,7 +40,7 @@ def request(url,params):
 def norm(s):
     return re.sub(r'[^a-z0-9 ]',' ',unicodedata.normalize('NFKD',s.lower()).encode('ascii','ignore').decode())
 # Conservative review queue: proximity alone never proves that a photo depicts a POI.
-def classify(p, file, sources, metadata):
+def classify(p, file, sources, metadata, coordinates=None):
     name=norm(p.get('n','')).strip()
     title=norm(file.rsplit('.',1)[0])
     # Strong subject warning only when the title starts with a secondary object.
@@ -49,6 +51,8 @@ def classify(p, file, sources, metadata):
     generic={'mont','col','sommet','parc','jardin','fort','tour','eglise','chapelle','fontaine','lac','pont','mairie','chateau','belvedere','monument','musee','site','source','grotte','cascade'}
     words=[w for w in name.split() if w not in stop and w not in generic and len(w)>2]
     exact=bool(words) and (' '+name+' ') in (' '+title+' ')
+    if a.identity_v2:
+        exact=subject_match(p.get('n',''),file)
     both='commons-name' in sources and 'commons-geo' in sources
     nearby='commons-geo' in sources
     direct='wikidata' in sources
@@ -82,6 +86,8 @@ def classify(p, file, sources, metadata):
         return 'priority_review'
     if direct or 'existing' in sources or both or ('wikidata-category' in sources and exact):
         return 'review'
+    if a.identity_v2:
+        return evidence_rank(p,file,sources,coordinates)
     # Name alone cannot distinguish homonyms in different cities.
     # Retain as weak candidate only; never rank ahead of localized evidence.
     return 'weak'
@@ -126,10 +132,17 @@ def search(p):
             j=request(commons,{'action':'query','list':'search','srnamespace':6,'srsearch':query,'srlimit':8,'format':'json'})
             for row in j.get('query',{}).get('search',[]):
                 add(row.get('title','').removeprefix('File:'),'commons-title-tokens')
+    category_evidence=discover_v2(p,request,add) if a.identity_v2 else {}
     out=[]
     if results:
-        j=request(commons,{'action':'query','titles':'|'.join('File:'+f for f in results),'prop':'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription|LicenseUrl|AttributionRequired|Restrictions','iiurlwidth':320,'format':'json'})
-        for page in j.get('query',{}).get('pages',{}).values():
+        pages=[]
+        names=list(results)
+        for start in range(0,len(names),40):
+            params={'action':'query','titles':'|'.join('File:'+f for f in names[start:start+40]),'prop':'imageinfo|coordinates' if a.identity_v2 else 'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription|LicenseUrl|AttributionRequired|Restrictions','iiurlwidth':320,'format':'json'}
+            if a.identity_v2:params['coprimary']='all'
+            j=request(commons,params)
+            pages.extend(j.get('query',{}).get('pages',{}).values())
+        for page in pages:
             ii=next(iter(page.get('imageinfo',[])),{})
             md=ii.get('extmetadata',{})
             lic=md.get('LicenseShortName',{}).get('value','')
@@ -137,7 +150,7 @@ def search(p):
             if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain|Domaine public',lic,re.I):
                 file=page['title'].removeprefix('File:')
                 sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
-                quality=classify(p,file,sources,md)
+                quality=classify(p,file,sources,md,page.get('coordinates',[]))
                 feedback=calibration.get((str(p['id']),file),{})
                 identity_assessment=feedback.get('identity_assessment','unverified')
                 identity_hold=identity_assessment in ('suspected_mismatch','wrong_subject')
@@ -146,7 +159,7 @@ def search(p):
                 elif identity_hold:
                     quality='weak'
                 # Preserve identity evidence for accepted weak candidates; visual review is separate.
-                out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+                out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'category_evidence':category_evidence.get(file.replace('_',' ').casefold(),[]),'coordinates':page.get('coordinates',[]),'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
@@ -216,6 +229,7 @@ report['missing_without_candidates']=sum(not r['existing'] and not r['candidates
 report['offset']=a.offset
 report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
+report['identity_v2']=a.identity_v2
 report['sample_mode']='national_region_family_balanced' if a.national_sample else 'diverse_categories_within_45km' if a.diverse else 'default'
 report['sample_regions']=dict(collections.Counter(r['region'] for r in rows))
 report['sample_families']=dict(collections.Counter(r['family'] for r in rows))
