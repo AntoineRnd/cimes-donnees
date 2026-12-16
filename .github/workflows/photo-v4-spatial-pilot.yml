@@ -27,12 +27,15 @@ jobs:
       - name: Validate parser, radius and name safeguards
         run: |
           PYTHONPATH=scripts python3 - <<'PY'
-          from photo_v4_spatial_pilot import PREFIX,sphere,chord,tokens
+          from photo_v4_spatial_pilot import row_pattern,EXPECTED_COLS,sphere,chord,tokens
           import numpy as np
-          body=b"(1,42,'earth',1,4500,500,45.00000000,5.00000000,NULL,'camera','a,b (c)',NULL,NULL),(2,43,'earth',0,4500,500,45.00000000,5.00000000,NULL,'object',NULL,NULL,NULL)"
-          rows=list(PREFIX.finditer(body))
-          assert len(rows)==2 and rows[0][2]==b'42' and rows[0][7]==b"'camera'"
+          body=b"(1,42,'earth',1,45.00000000,5.00000000,NULL,'camera','a,b (c)',NULL,NULL,4500,500),(2,43,'earth',0,4.5e1,5.0,NULL,'object',NULL,NULL,NULL,4500,500)"
+          rows=list(row_pattern(EXPECTED_COLS).finditer(body))
+          assert len(rows)==2 and rows[0]['gt_page_id']==b'42' and rows[0]['gt_type']==b"'camera'"
           assert rows[0].start()==0 and rows[-1].end()==len(body)
+          old_cols=EXPECTED_COLS[:4]+EXPECTED_COLS[-2:]+EXPECTED_COLS[4:-2]
+          old=b"(1,42,'earth',1,4500,500,45.0,5.0,NULL,'camera',NULL,NULL,NULL)"
+          assert row_pattern(old_cols).fullmatch(old)['gt_lat']==b'45.0'
           assert np.linalg.norm(sphere([45],[5])[0]-sphere([45.0005],[5])[0])<chord(100)
           assert np.linalg.norm(sphere([45],[5])[0]-sphere([45.003],[5])[0])>chord(100)
           assert tokens("Château de Vizille")=={"vizille"}
