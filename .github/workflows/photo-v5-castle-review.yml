@@ -1,0 +1,44 @@
+name: PHOTO V5 - audit independant chateaux
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v5-castle-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v5-castle-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore unchanged V4 evidence
+        run: |
+          set -euo pipefail
+          mkdir -p saved/plan saved/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d saved/plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d saved/results
+          test -s saved/results/chateau/metadata.json
+          test -s saved/results/chateau/category-members.json
+      - name: Test rules and freeze independent 50-place sample
+        run: |
+          python3 -u scripts/photo_v5_castle_selection.py --results saved/results/chateau --plan saved/plan/chateau.json --output castle-v5
+      - name: Download fixed thumbnails and create five audit sheets
+        run: |
+          python3 -u scripts/photo_v4_castle_review.py --preselected --results castle-v5/selection.json --plan saved/plan/chateau.json --output castle-v5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-audit-visuel-V5-50-nouveaux-chateaux
+          path: castle-v5/
+          if-no-files-found: warn
+          retention-days: 30
