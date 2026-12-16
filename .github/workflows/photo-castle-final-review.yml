@@ -1,0 +1,38 @@
+name: PHOTO chateaux - validation 259 et dernier rattrapage
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-castle-final-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-castle-final-review
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore frozen V5 candidates
+        run: |
+          set -euo pipefail
+          mkdir -p saved/v5
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17040254198/zip" > /tmp/v5.zip
+          unzip -q /tmp/v5.zip -d saved/v5
+      - name: Verify the approved registry and produce the last rescue audit
+        run: |
+          python3 -m py_compile scripts/photo_castle_finalize.py scripts/photo_v6_castle_selection.py
+          python3 -u scripts/photo_castle_finalize.py --v5 saved/v5 --labels scripts/photo_castle_claude_387.json --prior-labels scripts/photo_v6_claude_labels.json --approved data/photo-approved/chateaux-remarquables.json --out castle-final
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-chateaux-259-valides-dernier-rattrapage
+          path: castle-final/
+          if-no-files-found: warn
+          retention-days: 30
