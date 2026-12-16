@@ -42,7 +42,7 @@ jobs:
         with:
           name: photo-v4-recovered-frozen
           path: recovered/
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: photo-v4-api-cache
           key: photo-v4-pilot-api-${{ github.run_id }}
@@ -55,6 +55,12 @@ jobs:
         with:
           name: photo-v4-exact-id-pilot
           path: pilot/
+      - name: Save reusable successful responses even if qualification fails
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: photo-v4-api-cache
+          key: photo-v4-pilot-api-${{ github.run_id }}
       - name: Assert pilot completed without network errors
         run: |
           python3 - <<'PY'
