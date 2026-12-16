@@ -1,0 +1,84 @@
+name: PHOTO V3 - exceptional priority audit
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-v3-exceptional.yml']
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate engine and select exceptional IDs
+        run: |
+          python -m py_compile scripts/photo_audit.py scripts/photo_identity_v2.py
+          python -m unittest discover -s scripts -p test_photo_identity_v2.py -v
+          python - <<'PY'
+          import json,pathlib,collections
+          root=pathlib.Path('reference-catalogue')
+          rare={id for f in (root/'atlas-v1-delivery/shards').glob('*.json') for id,v in json.loads(f.read_text()).items() if v==2}
+          places={}
+          for f in sorted((root/'enrichi').glob('*/lieux/*.json')):
+              if f.name=='index.json':continue
+              for p in json.loads(f.read_text())['elements']:places.setdefault(str(p['id']),p)
+          ids=sorted(id for id in rare if id in places and not places[id].get('img'))
+          assert len(ids)==466,len(ids)
+          counts=collections.Counter(places[id].get('c','unknown') for id in ids)
+          print('Exact exceptional missing references:',len(ids))
+          print('Missing by category:',json.dumps(counts,ensure_ascii=False))
+          priority=[id for id in ids if places[id].get('c')!='sommet']
+          summits=[id for id in ids if places[id].get('c')=='sommet']
+          pathlib.Path('exceptional-ids.json').write_text(json.dumps(ids))
+          pathlib.Path('exceptional-summit-ids.json').write_text(json.dumps(summits))
+          pathlib.Path('exceptional-other-ids.json').write_text(json.dumps(priority))
+          batch=(priority+summits)[:100]
+          pathlib.Path('exceptional-first-batch.json').write_text(json.dumps(batch))
+          print('First batch:',len(batch),'including summits:',sum(id in summits for id in batch))
+          PY
+      - name: Audit first batch of 100 exceptional places
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --ids-file exceptional-first-batch.json --missing-only --direct-category --title-search --identity-v2 --limit 100 --output exceptional-audit.json
+      - name: Coverage and candidate review summary
+        run: |
+          python - <<'PY'
+          import json,collections
+          r=json.load(open('exceptional-audit.json'))
+          print(json.dumps({k:v for k,v in r.items() if k!='results'},ensure_ascii=False,indent=2))
+          by_category=collections.defaultdict(collections.Counter)
+          for row in r['results']:
+              b=by_category[row.get('type') or 'unknown']
+              b['searched']+=1
+              qualities={c.get('quality') for c in row['candidates']}
+              b['with_review_candidates']+=bool(qualities & {'priority_review','review'})
+              b['with_priority_candidates']+='priority_review' in qualities
+              b['without_candidates']+=not row['candidates']
+          print('Batch by category:',json.dumps(by_category,ensure_ascii=False))
+          assert r['complete'] and not r['errors'],r['errors']
+          assert r['searched']==100 and r['total']==100 and r['automatically_approved']==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exceptional-first-100
+          path: |
+            exceptional-ids.json
+            exceptional-summit-ids.json
+            exceptional-other-ids.json
+            exceptional-first-batch.json
+            exceptional-audit.json
+            photo-review.html
