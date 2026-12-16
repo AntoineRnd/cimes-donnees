@@ -24,7 +24,7 @@ jobs:
           unzip -q /tmp/plan.zip -d saved/plan
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
           unzip -q /tmp/results.zip -d saved/results
-      - name: Prepare real Commons thumbnails and municipality labels
+      - name: Prepare real Commons thumbnails (supported 500 px) and municipality labels
         run: |
           python3 -u scripts/photo_v4_castle_review.py --results saved/results/chateau/results.json --plan saved/plan/chateau.json --output castle-review
       - uses: actions/upload-artifact@v4
