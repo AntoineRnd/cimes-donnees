@@ -1,0 +1,44 @@
+name: PHOTO - fast batch offline qualification
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-fast-offline.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check engine and batch behavior without API calls
+        run: |
+          python3 -m py_compile scripts/photo_audit.py scripts/photo_batch_fast.py
+          python3 -m unittest discover -s scripts -p 'test_photo_batch_fast.py' -v
+          python3 -m unittest discover -s scripts -p 'test_photo_*v*.py' -v
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: enrichi
+      - name: Measure possible grouped Wikidata savings on current production queues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16994032561/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d plan
+          python3 - <<'PY'
+          import json,pathlib,math
+          places={}
+          for f in sorted(pathlib.Path('reference/enrichi').glob('*/lieux/*.json')):
+              if f.name=='index.json':continue
+              for p in json.loads(f.read_text())['elements']:places.setdefault(str(p['id']),p)
+          for tier in (2,1,0):
+              files=sorted(pathlib.Path('plan').glob(f'tier-{tier}-*.json'))
+              if not files:continue
+              ids=json.loads(files[0].read_text())
+              count=sum(bool(places[k].get('wd')) for k in ids)
+              grouped=sum(math.ceil(len({places[k]['wd'] for k in ids[i:i+50] if places[k].get('wd')})/40) for i in range(0,len(ids),50))
+              print(json.dumps({'tier':tier,'places':len(ids),'individual_wikidata_calls':count,'grouped_wikidata_calls':grouped,'possible_wikidata_calls_saved':count-grouped,'total_speedup_measured':False}))
+          PY
