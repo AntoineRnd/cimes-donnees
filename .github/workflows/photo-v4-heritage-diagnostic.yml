@@ -1,0 +1,42 @@
+name: PHOTO V4 - heritage coordinate diagnostic
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-heritage-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5'
+      - name: Recover actual previous results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17018303650/zip > /tmp/heritage.zip
+          unzip -q /tmp/heritage.zip -d previous
+      - name: Fetch official Merimee dataset once
+        run: |
+          curl -fL --retry 1 --max-time 180 'https://www.data.gouv.fr/api/1/datasets/r/3a52af4a-f9da-4dcc-8110-b07774dfb3bc' -o /tmp/merimee.csv
+          test -s /tmp/merimee.csv
+      - name: Diagnose real geographic join with positive controls
+        run: |
+          python3 scripts/photo_v4_heritage_diagnostic.py --catalogue reference --registry rarity-frozen-v1.json --departments scripts/photo_v4_pilot_ids.json --table previous/heritage-table.json --merimee /tmp/merimee.csv --output diagnostic
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-heritage-diagnostic
+          path: diagnostic/
