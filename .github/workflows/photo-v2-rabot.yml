@@ -1,0 +1,43 @@
+name: PHOTO V2 - Rabot targeted verification
+on:
+  push:
+    branches: [essai-photo-v2-national]
+    paths: ['.github/workflows/photo-v2-rabot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: enrichi/rhone-alpes
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile scripts/photo_audit.py scripts/photo_title_search.py
+      - run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --region rhone-alpes --grenoble --name 'fort du rabot' --missing-only --direct-category --title-search --limit 5 --output rabot-audit.json
+          python - <<'PY'
+          import json
+          r=json.load(open('rabot-audit.json'))
+          assert r['searched'] >= 1, 'Target not found'
+          for p in r['results']:
+              print(p['id'],p['name'])
+              for c in p['candidates']:
+                  print({k:c.get(k) for k in ('file','lic','artist','sources','quality','page')})
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v2-rabot
+          path: |
+            rabot-audit.json
+            photo-review.html
