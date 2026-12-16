@@ -21,8 +21,9 @@ jobs:
             atlas-v1-delivery
           persist-credentials: false
       - run: python3 -m pip install 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'rasterio>=1.4,<2'
-      - name: Export four verified GeoTIFF windows
+      - name: Export all four windows and diagnose summit elevation witnesses
         run: |
+          python3 -m py_compile scripts/photo_v4_relief_windows.py
           python3 -u scripts/photo_v4_relief_windows.py --catalogue reference --registry rarity-frozen-v1.json --output relief --cache /tmp/dem-tiles
       - uses: actions/upload-artifact@v4
         if: always()
