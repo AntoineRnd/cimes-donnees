@@ -1,0 +1,64 @@
+name: PHOTO V4 - Commons spatial bulk pilot
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-spatial-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-v4-spatial-pilot
+  cancel-in-progress: false
+jobs:
+  spatial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Validate parser, radius and name safeguards
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          from photo_v4_spatial_pilot import PREFIX,sphere,chord,tokens
+          import numpy as np
+          body=b"(1,42,'earth',1,4500,500,45.00000000,5.00000000,NULL,'camera','a,b (c)',NULL,NULL),(2,43,'earth',0,4500,500,45.00000000,5.00000000,NULL,'object',NULL,NULL,NULL)"
+          rows=list(PREFIX.finditer(body))
+          assert len(rows)==2 and rows[0][2]==b'42' and rows[0][7]==b"'camera'"
+          assert rows[0].start()==0 and rows[-1].end()==len(body)
+          assert np.linalg.norm(sphere([45],[5])[0]-sphere([45.0005],[5])[0])<chord(100)
+          assert np.linalg.norm(sphere([45],[5])[0]-sphere([45.003],[5])[0])>chord(100)
+          assert tokens("Château de Vizille")=={"vizille"}
+          print("SPATIAL_FIXTURE_PASS")
+          PY
+      - name: Download official Commons coordinate dump and verify checksum
+        run: |
+          set -euo pipefail
+          mkdir -p spatial /tmp/commons
+          cd /tmp/commons
+          base=https://dumps.wikimedia.org/commonswiki/latest
+          curl -fL --retry 2 --max-time 120 "$base/commonswiki-latest-md5sums.txt" -o md5sums.txt
+          grep -E ' [*]?commonswiki-latest-geo_tags.sql.gz$' md5sums.txt > geo.md5 || true
+          if [ ! -s geo.md5 ]; then
+            grep -E ' [*]?commonswiki-[0-9]{8}-geo_tags.sql.gz$' md5sums.txt | sed -E 's/commonswiki-[0-9]{8}-geo_tags/commonswiki-latest-geo_tags/' > geo.md5
+          fi
+          test "$(wc -l < geo.md5)" -eq 1
+          curl -fL --retry 1 --max-time 1200 "$base/commonswiki-latest-geo_tags.sql.gz" -o commonswiki-latest-geo_tags.sql.gz
+          md5sum -c geo.md5
+          sha256sum commonswiki-latest-geo_tags.sql.gz > "$GITHUB_WORKSPACE/spatial/source-sha256.txt"
+      - name: Spatial join in Isere and Finistere with known-photo controls
+        run: |
+          python3 -u scripts/photo_v4_spatial_pilot.py --catalogue reference --registry rarity-frozen-v1.json --departments scripts/photo_v4_pilot_ids.json --dump /tmp/commons/commonswiki-latest-geo_tags.sql.gz --output spatial
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-spatial-pilot
+          path: spatial/
+          if-no-files-found: warn
