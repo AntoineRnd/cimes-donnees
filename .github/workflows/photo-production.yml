@@ -1,0 +1,86 @@
+name: PHOTO - production first tranche
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-production.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-production
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+      - name: Recover all saved audits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 16985594983 16989865895 16989901456 16992488764; do
+            mkdir -p "saved/$id"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+            unzip -q "/tmp/$id.zip" -d "saved/$id"
+          done
+      - name: Build unique queues
+        run: python3 scripts/photo_production_plan.py --root reference --saved saved --out plan --size 500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-plan
+          path: plan/
+  discover:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        tier: [2, 1, 0]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: enrichi
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-plan
+          path: plan
+      - name: Process next batch with checkpoints
+        env:
+          TIER: ${{ matrix.tier }}
+        run: |
+          mkdir -p result
+          python3 - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path('plan')
+          files=sorted(p.glob('tier-'+os.environ['TIER']+'-*.json'))
+          ids=json.loads(files[0].read_text()) if files else []
+          for i in range(0,len(ids),50):
+              pathlib.Path(f'result/ids-{i//50:02}.json').write_text(json.dumps(ids[i:i+50]))
+          PY
+          for f in result/ids-*.json; do
+            [ -f "$f" ] || break
+            count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$f")
+            extra=()
+            if [ "$TIER" != 0 ]; then extra=(--identity-v2 --direct-category --title-search); fi
+            python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file "$f" "${extra[@]}" --limit "$count" --output "${f%.json}-audit.json"
+            mv photo-review.html "${f%.json}-review.html"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-tier-${{ matrix.tier }}
+          path: result/
