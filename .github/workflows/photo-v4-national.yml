@@ -1,0 +1,84 @@
+name: PHOTO V4 - national by family
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-national.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v4-national
+  cancel-in-progress: false
+jobs:
+  national:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - name: Restore successful Commons and OSM artifacts (no world dump)
+        run: |
+          set -euo pipefail
+          mkdir -p saved/spatial saved/osm
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17029508090/zip" > /tmp/spatial.zip
+          unzip -q /tmp/spatial.zip -d saved/spatial
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17024849427/zip" > /tmp/osm.zip
+          unzip -q /tmp/osm.zip -d saved/osm
+          test -s saved/spatial/france-geotags.jsonl.gz
+          test -s saved/spatial/nearby-pilot.json
+          test -s saved/osm/osm-tags.json
+          sha256sum saved/spatial/france-geotags.jsonl.gz saved/osm/osm-tags.json
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Validate ranking and safe metadata handling
+        run: |
+          PYTHONPATH=scripts python3 - <<'PY'
+          from photo_v4_national import cat_name,rank,merge_pages
+          assert cat_name("Category:Dent_de_Crolles")=="Dent de Crolles"
+          assert cat_name("File:Photo.jpg") is None
+          r={"name":"Dent de Crolles","type":"sommet"}
+          p={"title":"File:Dent de Crolles depuis la vallée.jpg","categories":[]}
+          assert rank(r,p,None,"Dent de Crolles")[0]>0
+          assert rank(r,{"title":"File:Unknown mountain.jpg"},None,None) is None
+          d={}
+          merge_pages(d,{"query":{"pages":{"42":{"pageid":42,"categories":[{"title":"Category:A"}]}}}})
+          merge_pages(d,{"query":{"pages":{"42":{"pageid":42,"categories":[{"title":"Category:B"}],"imageinfo":[{"width":400}]}}}})
+          assert len(d["42"]["categories"])==2 and d["42"]["imageinfo"][0]["width"]==400
+          print("NATIONAL_RANK_FIXTURES_OK")
+          PY
+      - name: Plan all national families from frozen catalogue and saved index
+        run: |
+          python3 -u scripts/photo_v4_national.py plan --catalogue reference --registry rarity-frozen-v1.json --osm saved/osm/osm-tags.json --index saved/spatial/france-geotags.jsonl.gz --departments scripts/photo_v4_pilot_ids.json --previous saved/spatial/nearby-pilot.json --output national-plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-v4-national-plan
+          path: national-plan/
+      - name: National families sequentially, save each completed or partial family
+        run: |
+          set -euo pipefail
+          mkdir -p national-results
+          for family in chateau chapelle lac cascade autres_categories; do
+            mkdir -p "national-results/$family"
+            rc=0
+            python3 -u scripts/photo_v4_national.py process --plan national-plan --index saved/spatial/france-geotags.jsonl.gz --family "$family" --minutes 55 --output "national-results/$family" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "Family $family interrupted/incomplete (code $rc); preserve results, do not restart service automatically."
+              exit "$rc"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-national-family-results
+          path: national-results/
+          if-no-files-found: warn
+          retention-days: 30
