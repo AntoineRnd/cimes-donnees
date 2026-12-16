@@ -1,0 +1,27 @@
+name: PHOTO - export audit source
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-audit-export.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts
+            .github/workflows
+      - name: Collect source only
+        run: |
+          mkdir -p audit-source/scripts audit-source/workflows
+          git rev-parse HEAD > audit-source/COMMIT.txt
+          find scripts -maxdepth 1 -type f \( -name '*photo*.py' -o -name 'photo*.json' \) -exec cp {} audit-source/scripts/ \;
+          find .github/workflows -maxdepth 1 -type f -iname '*photo*.yml' -exec cp {} audit-source/workflows/ \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-audit-source
+          path: audit-source/
