@@ -47,21 +47,23 @@ jobs:
           assert identity({'n':'Test','lat':45,'lon':5},{'tags':{'name':'Test'},'lat':46,'lon':5})=='distance_conflict'
           assert identity({'n':'Test','wd':'Q1'},{'tags':{'name':'Test','wikidata':'Q2'}})=='qid_conflict'
           PY
-      - name: Test extraction with one intentionally absent ID
+      - name: Regression test tagged selection and absent IDs
         run: |
           PYTHONPATH=scripts python3 - <<'PY'
           import pathlib,tempfile,subprocess
-          from photo_v4_osm_identity import Selected
+          from photo_v4_osm_identity import Selected, FILTER_KEYS, osm_id
           with tempfile.TemporaryDirectory() as d:
               p=pathlib.Path(d)
-              (p/'fixture.osm').write_text('<osm version="0.6"><node id="123" version="1" lat="45" lon="5"><tag k="name" v="Test"/><tag k="ref:mhs" v="PA00123456"/></node></osm>')
-              (p/'ids.txt').write_text('n123\nn456\n')
-              subprocess.run(['osmium','getid','--with-history','-i',str(p/'ids.txt'),'-o',str(p/'out.osm.pbf'),str(p/'fixture.osm')],check=True)
-              h=Selected({'n123','n456'});h.apply_file(str(p/'out.osm.pbf'),locations=False)
-              assert set(h.rows)=={'n123'}
+              (p/'fixture.osm').write_text('<osm version="0.6"><node id="123" version="1" lat="45" lon="5"><tag k="name" v="Test"/><tag k="ref:mhs" v="PA00123456"/></node><node id="124" version="1" lat="45" lon="5"/><way id="42" version="1"><nd ref="123"/><nd ref="124"/><tag k="wikidata" v="Q42"/></way><relation id="43" version="1"><member type="way" ref="42" role="outer"/><tag k="type" v="multipolygon"/><tag k="image" v="File:Test.jpg"/></relation></osm>')
+              subprocess.run(['osmium','tags-filter','--omit-referenced','-o',str(p/'out.osm.pbf'),str(p/'fixture.osm'),*('nwr/'+k for k in FILTER_KEYS)],check=True)
+              wanted={osm_id(k) for k in ('n123','n124','n456','a84','a87')}
+              h=Selected(wanted);h.apply_file(str(p/'out.osm.pbf'),locations=False)
+              assert set(h.rows)=={'n123','w42','r43'}
               assert h.rows['n123']['tags']['ref:mhs']=='PA00123456'
-              assert {'n123','n456'}-set(h.rows)=={'n456'}
-              print('OSM_MISSING_ID_REGRESSION_PASS')
+              assert h.rows['w42']['tags']['wikidata']=='Q42'
+              assert h.rows['r43']['tags']['image']=='File:Test.jpg'
+              assert wanted-set(h.rows)=={'n124','n456'}
+              print('OSM_TAG_FILTER_AND_AREA_REGRESSION_PASS')
           PY
       - name: Restore exact original CW5 national snapshot from existing private R2 object
         env:
@@ -84,7 +86,7 @@ jobs:
         run: |
           gh api repos/$GITHUB_REPOSITORY/actions/artifacts/17018303650/zip > /tmp/heritage.zip
           unzip -q /tmp/heritage.zip -d heritage
-      - name: Extract exact identity tags in one local OSM pass
+      - name: Filter useful OSM tags once and join against catalogue
         run: |
           python3 -u scripts/photo_v4_osm_identity.py --catalogue reference --registry rarity-frozen-v1.json --snapshot /tmp/france-261201.osm.pbf --heritage heritage/heritage-table.json --output osm-evidence
       - uses: actions/upload-artifact@v4
