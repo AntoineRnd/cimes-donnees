@@ -102,6 +102,10 @@ def search(p):
             results.setdefault(file,[]).append(source)
     if p.get('img'):
         add(p['img'].removeprefix('File:'),'existing')
+    if a.identity_v2:
+        for (pid,file),feedback in calibration.items():
+            if pid==str(p['id']) and feedback.get('visual_feedback') in ('preferred','accepted'):
+                add(file,'visual-calibration')
     if p.get('wd'):
         j=request('https://www.wikidata.org/w/api.php',{'action':'wbgetentities','ids':p['wd'],'props':'claims|sitelinks','sitefilter':'frwiki','format':'json'})
         e=j.get('entities',{}).get(p['wd'],{})
@@ -161,6 +165,8 @@ def search(p):
                     quality='weak'
                 # Preserve identity evidence for accepted weak candidates; visual review is separate.
                 out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'category_evidence':category_evidence.get(file.replace('_',' ').casefold(),[]),'coordinates':page.get('coordinates',[]),'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+    if a.identity_v2:
+        out.sort(key=lambda c:(c.get('quality')=='reject',c.get('identity_hold',False),c.get('visual_feedback')!='preferred',c.get('visual_feedback')!='accepted',{'priority_review':0,'review':1,'weak':2,'reject':3}.get(c.get('quality'),4)))
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
     if name and not out:
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
