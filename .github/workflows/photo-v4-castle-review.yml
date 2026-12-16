@@ -1,0 +1,35 @@
+name: PHOTO V4 - audit visuel 50 chateaux
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-castle-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - name: Restore exact frozen sample population
+        run: |
+          set -euo pipefail
+          mkdir -p saved/plan saved/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d saved/plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d saved/results
+      - name: Prepare real Commons thumbnails and municipality labels
+        run: |
+          python3 -u scripts/photo_v4_castle_review.py --results saved/results/chateau/results.json --plan saved/plan/chateau.json --output castle-review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-audit-visuel-50-chateaux
+          path: castle-review/
+          if-no-files-found: warn
