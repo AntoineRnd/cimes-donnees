@@ -29,6 +29,18 @@ jobs:
           unzip -q /tmp/results.zip -d saved/results
           test -s saved/results/chateau/metadata.json
           test -s saved/results/chateau/category-members.json
+          mkdir -p castle-v5-full
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17038348468/zip" > /tmp/checkpoint.zip
+          unzip -q /tmp/checkpoint.zip -d castle-v5-full
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("castle-v5-full")
+          rows=json.loads((p/"coverage-progress.json").read_text())
+          assert len(rows)==634 and len({r["id"] for r in rows})==634
+          assert sum(bool(r["candidates"]) for r in rows)==332
+          print("V5_RESTORED_CHECKPOINT",len(rows))
+          (p/"coverage-blocker.json").unlink(missing_ok=True)
+          PY
       - name: Calculate coverage and regression, then freeze independent sample
         run: |
           python3 -m py_compile scripts/photo_v5_castle_full_audit.py scripts/photo_v5_castle_selection.py scripts/photo_v4_castle_review.py
