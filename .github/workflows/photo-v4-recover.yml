@@ -1,0 +1,32 @@
+name: PHOTO V4 - recover saved evidence
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-recover.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -s scripts -p 'test_photo_v4_recover.py' -v
+      - name: Recover historical and latest completed audits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 16985594983 16989865895 16989901456 16992488764 17005050660 17006302164 17006463226; do
+            mkdir -p saved/$id
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+            unzip -q "/tmp/$id.zip" -d saved/$id
+          done
+      - name: Consolidate every saved audit without old rarity or new photo searches
+        run: python3 scripts/photo_v4_recover.py --inputs saved --output recovered
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-v4-recovered-evidence
+          path: recovered/
