@@ -1,0 +1,89 @@
+name: PHOTO V2 - identity qualification
+on:
+  push:
+    branches: [essai-photo-v2-national]
+    paths: ['.github/workflows/photo-v2-identity.yml']
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: enrichi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests and syntax
+        run: |
+          python -m py_compile scripts/photo_audit.py scripts/photo_identity_v2.py scripts/photo_title_search.py
+          python -m unittest discover -s scripts -p test_photo_identity_v2.py -v
+      - name: Rabot and Saint-Laurent witnesses
+        run: |
+          set -e
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --region rhone-alpes --grenoble --name 'fort du rabot' --limit 1 --direct-category --title-search --identity-v2 --output rabot-v2.json
+          mv photo-review.html rabot-v2.html
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --region rhone-alpes --grenoble --name 'porte saint laurent' --limit 1 --direct-category --title-search --identity-v2 --output saint-laurent-v2.json
+          mv photo-review.html saint-laurent-v2.html
+          python - <<'PY'
+          import json
+          for fn,expected in [('rabot-v2.json','Fort du Rabot Grenoble 2017-04-04.jpg'),('saint-laurent-v2.json','Porte Saint-Laurent - Grenoble - 2012.jpg')]:
+              r=json.load(open(fn))
+              assert r['searched']==1, f'{fn}: expected one witness'
+              print(fn)
+              for row in r['results']:
+                  print(row['id'],row['name'],'existing:',row['existing'])
+                  for c in row['candidates']:
+                      if c.get('file')==expected or c.get('quality') in ('priority_review','review'):
+                          print({k:c.get(k) for k in ('file','lic','artist','sources','quality','category_evidence','coordinates','page')})
+              matches=[c for row in r['results'] for c in row['candidates'] if c.get('file','').replace('_',' ').casefold()==expected.casefold()]
+              print('Expected reference found:', bool(matches), 'ranking:', [c.get('quality') for c in matches])
+              if not matches or not any(c.get('quality') in ('priority_review','review') for c in matches):
+                  print('::warning::Witness needs further investigation; not a publication approval')
+          PY
+      - name: Compare same 60 missing places - baseline
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --national-sample --missing-only --direct-category --title-search --limit 60 --output baseline.json
+          mv photo-review.html baseline.html
+          python -c "import json; r=json.load(open('baseline.json')); assert r['complete'] and not r['errors'], r['errors']"
+      - name: Compare same 60 missing places - new engine
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --national-sample --missing-only --direct-category --title-search --identity-v2 --limit 60 --output identity-v2.json
+          mv photo-review.html identity-v2.html
+          python -c "import json; r=json.load(open('identity-v2.json')); assert r['complete'] and not r['errors'], r['errors']"
+      - name: Measured comparison
+        run: |
+          python - <<'PY'
+          import json,os
+          a=json.load(open('baseline.json'))
+          b=json.load(open('identity-v2.json'))
+          assert [r['id'] for r in a['results']]==[r['id'] for r in b['results']]
+          keys=['searched','with_candidates','new_priority_places','missing_with_review_candidates','missing_with_weak_only','missing_without_candidates','errors','automatically_approved']
+          report={k:{'baseline':a[k],'identity_v2':b[k]} for k in keys}
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Same 60 places: review candidates, not approved photographs\n\n'+json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+          with open('comparison.json','w') as f:json.dump(report,f,ensure_ascii=False,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v2-identity-qualification
+          path: |
+            rabot-v2.json
+            rabot-v2.html
+            saint-laurent-v2.json
+            saint-laurent-v2.html
+            baseline.json
+            baseline.html
+            identity-v2.json
+            identity-v2.html
+            comparison.json
