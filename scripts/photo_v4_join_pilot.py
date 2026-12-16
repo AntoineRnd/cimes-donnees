@@ -33,23 +33,40 @@ class BatchAPI:
     def __init__(self,cache,budget=50):
         self.cache=cache;cache.mkdir(parents=True,exist_ok=True)
         self.budget=budget;self.calls=0;self.hits=0;self.errors=[]
+        self.paused=False;self.transient_retries=0
     def __call__(self,url,params):
         params={**params,"format":"json","maxlag":"5"}
         key=hashlib.sha256((url+"?"+urllib.parse.urlencode(sorted(params.items()))).encode()).hexdigest()
         f=self.cache/(key+".json")
         if f.exists():self.hits+=1;return json.loads(f.read_text())
-        if self.calls>=self.budget:self.errors.append("request_budget_exhausted");return {}
-        self.calls+=1
-        try:
-            time.sleep(.8)
-            req=urllib.request.Request(url,data=urllib.parse.urlencode(params).encode(),headers={"User-Agent":"CIMES-PhotoAudit/4.0 (https://github.com/AntoineRnd/cimes-donnees; batch read only)"})
-            with urllib.request.urlopen(req,timeout=25) as res:j=json.load(res)
-            if "error" in j:raise ValueError(str(j["error"]))
-            f.write_text(json.dumps(j,ensure_ascii=False));return j
-        except Exception as e:
-            self.errors.append(str(e)[:300])
-            if getattr(e,"code",None) in (429,503) or "maxlag" in str(e).lower():self.budget=self.calls
-            return {}
+        if self.paused or self.calls>=self.budget:return {}
+        for attempt in range(2):
+            if self.calls>=self.budget:break
+            self.calls+=1
+            transient=False;retry_after=60
+            try:
+                time.sleep(.8)
+                req=urllib.request.Request(url,data=urllib.parse.urlencode(params).encode(),headers={"User-Agent":"CIMES-PhotoAudit/4.0 (https://github.com/AntoineRnd/cimes-donnees; batch read only)"})
+                with urllib.request.urlopen(req,timeout=25) as res:
+                    j=json.load(res)
+                    retry_after=max(60,int(res.headers.get("Retry-After","60"))) if res.headers.get("Retry-After","60").isdigit() else 60
+                if "error" in j:
+                    transient=j["error"].get("code")=="maxlag"
+                    raise ValueError(str(j["error"]))
+                f.write_text(json.dumps(j,ensure_ascii=False));return j
+            except Exception as e:
+                transient=transient or getattr(e,"code",None) in (429,503)
+                headers=getattr(e,"headers",None)
+                if headers and str(headers.get("Retry-After","")).isdigit():retry_after=max(retry_after,int(headers["Retry-After"]))
+                if transient and attempt==0 and self.calls<self.budget and retry_after<=120:
+                    self.transient_retries+=1
+                    print(f"Service busy; honoring backoff of {retry_after}s",flush=True)
+                    time.sleep(retry_after)
+                    continue
+                self.errors.append(str(e)[:300])
+                if transient:self.paused=True
+                return {}
+        return {}
 def load_catalogue(root):
     aliases=json.loads((root/"atlas-v1-delivery/aliases.json").read_text())
     overrides=json.loads((root/"atlas-v1-delivery/canonical-overrides.json").read_text())
@@ -112,7 +129,7 @@ def main():
             for v in values(entity,prop):
                 if n:=photo_name(v):options.append((n,"wikidata:"+prop))
         if options:candidates[pid]={"file":options[0][0],"source":options[0][1],"qid":p.get("wd"),"qid_distance_m":round(min(ds)) if ds else None}
-        else:unresolved[pid]="no_direct_image"
+        else:unresolved[pid]="source_unavailable" if p.get("wd") and p["wd"] not in entities else "no_direct_image"
     pages={}
     for group in chunks([c["file"] for c in candidates.values()],50):
         j=api(COMMONS,{"action":"query","titles":"|".join("File:"+n for n in group),"prop":"imageinfo|coordinates","coprimary":"all","iiprop":"url|size|mime|extmetadata","iiextmetadatafilter":"Artist|LicenseShortName|LicenseUrl|Restrictions","iiurlwidth":"330","redirects":"1"})
@@ -137,7 +154,7 @@ def main():
                 else:
                     row.update(rights);row.update({"status":"exact_id_candidate_visual_review","thumb":ii.get("thumburl"),"page":ii.get("descriptionurl"),"file_distance_m":round(min(ds)) if ds else None})
         rows.append(row)
-    summary={"frozen_sha256":EXPECTED,"coverage":coverage,"pilot_size":len(rows),"by_department":dict(collections.Counter(r["department"] for r in rows)),"statuses":dict(collections.Counter(r["status"] for r in rows)),"old_overlap":sum(r["old_attempted"] for r in rows),"old_overlap_complete":sum(r["old_complete"] for r in rows),"old_overlap_nearby":sum(r["old_nearby_review"] for r in rows),"new_overlap_exact_id_candidates":sum(r["old_attempted"] and r["status"]=="exact_id_candidate_visual_review" for r in rows),"calls":api.calls,"cache_hits":api.hits,"errors":api.errors,"elapsed_seconds":round(time.monotonic()-start,1),"visual_validated":0,"published":0}
+    summary={"frozen_sha256":EXPECTED,"coverage":coverage,"pilot_size":len(rows),"by_department":dict(collections.Counter(r["department"] for r in rows)),"statuses":dict(collections.Counter(r["status"] for r in rows)),"old_overlap":sum(r["old_attempted"] for r in rows),"old_overlap_complete":sum(r["old_complete"] for r in rows),"old_overlap_nearby":sum(r["old_nearby_review"] for r in rows),"new_overlap_exact_id_candidates":sum(r["old_attempted"] and r["status"]=="exact_id_candidate_visual_review" for r in rows),"calls":api.calls,"cache_hits":api.hits,"errors":api.errors,"service_paused":api.paused,"transient_retries":api.transient_retries,"elapsed_seconds":round(time.monotonic()-start,1),"visual_validated":0,"published":0}
     a.output.mkdir(parents=True,exist_ok=True)
     for name,obj in (("summary.json",summary),("pilot-rows.json",rows),("missing-exceptional.json",[places[k] for k,v in rarity.items() if v==2 and not places[k].get("img")])):
         (a.output/name).write_text(json.dumps(obj,ensure_ascii=False,indent=2))
