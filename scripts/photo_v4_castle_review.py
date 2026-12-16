@@ -25,7 +25,7 @@ def thumb_url(url):
     assert u.hostname=="upload.wikimedia.org" and u.path.startswith("/wikipedia/commons/")
     base=u.path.removeprefix("/wikipedia/commons/")
     name=base.split("/")[-1]
-    return "https://upload.wikimedia.org/wikipedia/commons/thumb/"+base+"/320px-"+name
+    return "https://upload.wikimedia.org/wikipedia/commons/thumb/"+base+"/500px-"+name
 def commune(row):
     params=urllib.parse.urlencode({"lat":row["lat"],"lon":row["lon"],"fields":"nom,code,codeDepartement"})
     url="https://geo.api.gouv.fr/communes?"+params
