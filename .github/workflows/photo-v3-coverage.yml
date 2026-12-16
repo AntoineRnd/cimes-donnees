@@ -1,0 +1,77 @@
+name: PHOTO V3 - rarity coverage
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-v3-coverage.yml']
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Count photo references against frozen rarity
+        run: |
+          python - <<'PY'
+          import json, pathlib, collections, os
+          rarity={}
+          def shard(id):
+              h=2166136261
+              for c in id: h=((h^ord(c))*16777619)&0xffffffff
+              return format(h&255,'02x')
+          files=sorted(pathlib.Path('atlas-v1-delivery/shards').glob('*.json'))
+          assert files, 'Missing rarity shards'
+          for f in files:
+              for id,v in json.loads(f.read_text()).items():
+                  assert type(v) is int and v in (0,1,2) and shard(id)==f.stem and id not in rarity,(id,v,f)
+                  rarity[id]=v
+          places={}
+          duplicates=0
+          conflicts=[]
+          for f in sorted(pathlib.Path('enrichi').glob('*/lieux/*.json')):
+              if f.name=='index.json':continue
+              for p in json.loads(f.read_text())['elements']:
+                  id=str(p['id'])
+                  if id in places:
+                      duplicates+=1
+                      if bool(places[id].get('img'))!=bool(p.get('img')):conflicts.append(id)
+                  else:places[id]=dict(p,region=f.parent.parent.name)
+          assert len(places)==185299, len(places)
+          labels={0:'classique',1:'remarquable',2:'exceptionnelle',None:'non_resolue'}
+          totals=collections.defaultdict(collections.Counter)
+          categories=collections.defaultdict(collections.Counter)
+          regions=collections.defaultdict(collections.Counter)
+          missing=[]
+          for id,p in places.items():
+              tier=labels[rarity.get(id)]
+              photo=bool(p.get('img'))
+              for bucket in (totals[tier],categories[tier+' / '+str(p.get('c','?'))],regions[tier+' / '+p['region']]):
+                  bucket['total']+=1
+                  bucket['avec_reference' if photo else 'sans_reference']+=1
+                  if not photo and not p.get('wd'):bucket['sans_reference_ni_wikidata']+=1
+              if not photo and tier in ('exceptionnelle','remarquable','non_resolue'):
+                  missing.append(dict(id=id,rarete=tier,**{k:p.get(k) for k in ('n','c','f','lat','lon','wd','region')}))
+          for groups in (totals,categories,regions):
+              for b in groups.values():b['couverture_pct']=round(100*b['avec_reference']/b['total'],2)
+          report={'catalogue':'f286448a96c1d44420cbfac1b6139e38d3b81b06','total':len(places),'references':sum(bool(p.get('img')) for p in places.values()),'rarity_ids':len(rarity),'unmatched_catalogue_ids':sum(id not in rarity for id in places),'unmatched_rarity_ids':sum(id not in places for id in rarity),'duplicate_rows':duplicates,'duplicate_photo_conflicts':len(set(conflicts)),'by_rarity':totals,'by_category':categories,'by_region':regions}
+          pathlib.Path('coverage.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          pathlib.Path('priority-missing.json').write_text(json.dumps(missing,ensure_ascii=False,indent=2))
+          summary={k:v for k,v in report.items() if k not in ('by_category','by_region')}
+          print(json.dumps(summary,ensure_ascii=False,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('References only; direct ID join, unresolved IDs reported separately. No image or display validation.\n\n'+json.dumps(summary,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-v3-coverage
+          path: |
+            coverage.json
+            priority-missing.json
