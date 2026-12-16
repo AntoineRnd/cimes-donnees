@@ -1,0 +1,85 @@
+name: PHOTO - accelerated production tranche
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-production-fast.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-production-fast
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: enrichi
+      - name: Recover disjoint production queues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16994032561/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d plan
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('plan')
+          old=set()
+          for tier in (0,1,2):
+              f=p/f'tier-{tier}-0000.json'
+              if f.exists():old.update(json.loads(f.read_text()))
+          chosen=set()
+          for tier in (1,0):
+              ids=json.loads((p/f'tier-{tier}-0001.json').read_text())[:100]
+              assert len(ids)==100 and len(set(ids))==100
+              assert not (set(ids)&(old|chosen)), 'Overlapping production queues'
+              chosen.update(ids)
+              dest=pathlib.Path(f'result-{tier}');dest.mkdir()
+              for i in range(0,len(ids),50):
+                  (dest/f'ids-{i//50:02}.json').write_text(json.dumps(ids[i:i+50]))
+          print('Disjoint production: 100 remarkable + 100 classic; no overlap with active first tranche')
+          PY
+      - name: Search 100 new remarkable places
+        run: |
+          for f in result-1/ids-*.json; do
+            python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file "$f" --identity-v2 --direct-category --title-search --fast-batch --request-cache request-cache --limit 50 --output "${f%.json}-audit.json"
+            mv photo-review.html "${f%.json}-review.html"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-production-remarkable
+          path: result-1/
+      - name: Search 100 new classic places
+        if: ${{ !cancelled() }}
+        run: |
+          for f in result-0/ids-*.json; do
+            python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file "$f" --fast-batch --fast-early --request-cache request-cache --limit 50 --output "${f%.json}-audit.json"
+            mv photo-review.html "${f%.json}-review.html"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-production-classic
+          path: result-0/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-production-public-cache
+          path: request-cache/
+      - name: Report coverage and request counts
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,collections
+          for tier in (1,0):
+              rs=[json.loads(f.read_text()) for f in pathlib.Path(f'result-{tier}').glob('*-audit.json')]
+              stats=collections.Counter()
+              for r in rs:stats.update(r.get('request_stats',{}))
+              print(json.dumps({'tier':tier,'searched':sum(r['searched'] for r in rs),'reviewable':sum(r['missing_with_review_candidates'] for r in rs),'priority':sum(r['new_priority_places'] for r in rs),'errors':sum(sum(r['errors'].values()) for r in rs),'requests':dict(stats),'published':0}))
+          PY
