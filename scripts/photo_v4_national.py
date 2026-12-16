@@ -173,10 +173,10 @@ def process(a):
     rows=json.loads((a.plan/(a.family+".json")).read_text())
     api=BatchAPI(a.output/"commons-cache",budget=100000)
     wd=BatchAPI(a.output/"wikidata-cache",budget=100000)
-    if a.family=="chateau":audit_controls(a,api,deadline)
+    if a.family=="chateau" and not (a.output/"control-diagnosis.json").exists():audit_controls(a,api,deadline)
     qids=list(dict.fromkeys(r["qid"] for r in rows if r["qid"]))
     entities=load_json(a.output/"wikidata.json",{})
-    for group in chunks([q for q in qids if q not in entities],50):
+    for group in chunks([] if a.skip_wikidata else [q for q in qids if q not in entities],50):
         if time.monotonic()>=deadline or wd.paused:break
         j=wd(WD,{"action":"wbgetentities","ids":"|".join(group),"props":"claims"})
         if not j:break
@@ -242,17 +242,21 @@ def process(a):
     save(a.output/"visual-review-sample.json",sample)
     all_ids={str(k) for k in spatial}|{k for selected in cat_ids.values() for k in selected}
     missing_meta=sum(not meta.get(k,{}).get("complete") for k in all_ids)
-    summary={"family":a.family,"by_rarity":{k:dict(v) for k,v in by.items()},"places":len(rows),"spatial_pages":len(spatial),"known_categories":len(category_map),"category_statuses":dict(collections.Counter(v["status"] for v in category_members.values())),"category_pending":len(set(category_map)-set(category_members)),"qid_total":len(qids),"qid_pending":len(set(qids)-set(entities)),"metadata_pages":len(all_ids),"metadata_pending":missing_meta,"candidate_places":sum(bool(r["candidates"]) for r in results),"visual_sample":len(sample),"precision":None,"commons_calls":api.calls,"wikidata_calls":wd.calls,"commons_errors":api.errors,"wikidata_errors":wd.errors,"elapsed_seconds":round(time.monotonic()-start,1),"validated":0,"published":0,"displayed":0}
+    summary={"family":a.family,"by_rarity":{k:dict(v) for k,v in by.items()},"places":len(rows),"spatial_pages":len(spatial),"known_categories":len(category_map),"category_statuses":dict(collections.Counter(v["status"] for v in category_members.values())),"category_pending":len(set(category_map)-set(category_members)),"qid_total":len(qids),"wikidata_deferred":a.skip_wikidata,"qid_pending":len(set(qids)-set(entities)),"metadata_pages":len(all_ids),"metadata_pending":missing_meta,"candidate_places":sum(bool(r["candidates"]) for r in results),"visual_sample":len(sample),"precision":None,"commons_calls":api.calls,"wikidata_calls":wd.calls,"commons_errors":api.errors,"wikidata_errors":wd.errors,"elapsed_seconds":round(time.monotonic()-start,1),"validated":0,"published":0,"displayed":0}
     save(a.output/"summary.json",summary)
     print("NATIONAL_FAMILY",json.dumps(summary,ensure_ascii=False),flush=True)
     if missing_meta or summary["category_pending"] or summary["qid_pending"] or api.errors or wd.errors:
         print("PARTIAL: preserved checkpoints; no claim of complete search",flush=True)
-    assert not api.errors and not wd.errors and not missing_meta and not summary["category_pending"] and not summary["qid_pending"],"Partial national family; inspect retained checkpoints"
+    # Separate Commons completion from the deferred Wikidata source. Never
+    # treat pending P373/P18 as evidence that no image exists.
+    assert not api.errors and not missing_meta and not summary["category_pending"],"Incomplete Commons family; inspect retained checkpoints"
+    if not a.skip_wikidata:
+        assert not wd.errors and not summary["qid_pending"],"Incomplete Wikidata family; inspect retained checkpoints"
 def main():
     p=argparse.ArgumentParser();p.add_argument("mode",choices=["plan","process"])
     for arg in ("catalogue","registry","osm","index","departments","previous","plan","output"):
         p.add_argument("--"+arg,type=pathlib.Path)
-    p.add_argument("--family",choices=FAMILIES);p.add_argument("--minutes",type=int,default=80)
+    p.add_argument("--family",choices=FAMILIES);p.add_argument("--minutes",type=int,default=80);p.add_argument("--skip-wikidata",action="store_true")
     a=p.parse_args()
     if a.mode=="plan":plan(a)
     else:process(a)
