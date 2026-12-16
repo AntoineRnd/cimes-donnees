@@ -1,0 +1,59 @@
+name: PHOTO V5 - couverture 868 et double audit
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v5-castle-full-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v5-castle-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore frozen V4 evidence
+        run: |
+          set -euo pipefail
+          mkdir -p saved/plan saved/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d saved/plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d saved/results
+          test -s saved/results/chateau/metadata.json
+          test -s saved/results/chateau/category-members.json
+      - name: Calculate coverage and regression, then freeze independent sample
+        run: |
+          python3 -m py_compile scripts/photo_v5_castle_full_audit.py scripts/photo_v5_castle_selection.py scripts/photo_v4_castle_review.py
+          python3 -u scripts/photo_v5_castle_full_audit.py --results saved/results/chateau --plan saved/plan/chateau.json --reference scripts/photo_v5_castle_reference.psv --output castle-v5-full
+      - name: Build five independent visual audit sheets
+        run: |
+          python3 -u scripts/photo_v4_castle_review.py --preselected --results castle-v5-full/selection.json --plan saved/plan/chateau.json --output castle-v5-full
+      - name: Verify completeness without pretending visual acceptance
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("castle-v5-full")
+          c=json.loads((p/"coverage-summary.json").read_text())
+          r=json.loads((p/"regression-summary.json").read_text())
+          s=json.loads((p/"summary.json").read_text())
+          assert c["processed"]==868 and c["published"]==0
+          assert sum(sum(x.values()) for x in r["by_old_verdict"].values())==50
+          assert s["sample"]==50 and s["images"]==50 and s["visual_validated"]==0
+          assert r["missing_replacement_thumbnails"]==0
+          print("AUDIT_PACKAGE_COMPLETE: no automatic visual validation or publication")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V5-couverture-868-regression-50-audit-neuf-50
+          path: castle-v5-full/
+          if-no-files-found: warn
+          retention-days: 30
