@@ -67,8 +67,16 @@ def main():
         if v in rarity and (raw:=osm_id(k)):originals[raw].append(k)
     work=a.output/"wanted-osm-ids.txt";work.write_text("\n".join(sorted(originals))+"\n")
     subset=a.output/"selected.osm.pbf"
-    subprocess.run(["osmium","getid","-i",str(work),"-o",str(subset),"--overwrite",str(a.snapshot)],check=True)
+    # The pinned snapshot is not a history file. -H disables getid's all-IDs-found
+    # requirement; real I/O or parsing failures still propagate. Selected rejects
+    # duplicate object versions and the missing IDs are measured explicitly below.
+    subprocess.run(["osmium","getid","--with-history","-i",str(work),"-o",str(subset),"--overwrite",str(a.snapshot)],check=True)
     h=Selected(set(originals));h.apply_file(str(subset),locations=False)
+    assert h.rows and set(h.rows)<=set(originals),"Empty or unexpected OSM selection"
+    missing_objects=sorted(set(originals)-set(h.rows))
+    (a.output/"missing-osm-objects.json").write_text(json.dumps(missing_objects))
+    print("OSM_OBJECT_RECONCILIATION",json.dumps({"requested":len(originals),"found":len(h.rows),"missing":len(missing_objects)}),flush=True)
+    assert len(h.rows)+len(missing_objects)==len(originals)
     subset.unlink();work.unlink()
     heritage=collections.defaultdict(list)
     for r in json.loads(a.heritage.read_text()):
@@ -103,7 +111,7 @@ def main():
             elif any(file_key(x["file"])==file_key(place["img"]) for x in hs):wlm_controls.append(d)
     # Evidence may include an alias but it is never auto-promoted to the canonical record.
     alias_rows=[{"alias":k,"canonical":v,**h.rows[raw]} for k,v in aliases.items() if v in rarity and (raw:=osm_id(k)) in h.rows]
-    summary={"frozen_sha256":EXPECTED,"snapshot_sha256":SOURCE_SHA,"catalogue_count":len(rarity),"requested_osm_objects":len(originals),"objects_found":len(h.rows),"unsupported_ids":len(unsupported),"identity_counts":dict(stats),"by_rarity":{k:dict(v) for k,v in by_tier.items()},"direct_missing_candidates":len(direct_new),"heritage_missing_candidates":len(wlm_new),"unique_new_candidates":len({x["id"] for x in direct_new+wlm_new}),"known_direct_photo_controls":len(known_controls),"known_heritage_photo_controls":len(wlm_controls),"alias_evidence":len(alias_rows),"public_osm_requests":0,"wikidata_requests":0,"commons_requests":0,"validated":0,"published":0}
+    summary={"frozen_sha256":EXPECTED,"snapshot_sha256":SOURCE_SHA,"catalogue_count":len(rarity),"requested_osm_objects":len(originals),"objects_found":len(h.rows),"objects_missing":len(missing_objects),"unsupported_ids":len(unsupported),"identity_counts":dict(stats),"by_rarity":{k:dict(v) for k,v in by_tier.items()},"direct_missing_candidates":len(direct_new),"heritage_missing_candidates":len(wlm_new),"unique_new_candidates":len({x["id"] for x in direct_new+wlm_new}),"known_direct_photo_controls":len(known_controls),"known_heritage_photo_controls":len(wlm_controls),"alias_evidence":len(alias_rows),"public_osm_requests":0,"wikidata_requests":0,"commons_requests":0,"validated":0,"published":0}
     for name,obj in (("summary.json",summary),("osm-tags.json",rows),("alias-evidence.json",alias_rows),("direct-candidates.json",direct_new),("heritage-candidates.json",wlm_new),("direct-positive-controls.json",known_controls),("heritage-positive-controls.json",wlm_controls)):
         (a.output/name).write_text(json.dumps(obj,ensure_ascii=False,separators=(",",":")))
     print(json.dumps(summary,ensure_ascii=False),flush=True)
