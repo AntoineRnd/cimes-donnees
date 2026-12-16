@@ -12,7 +12,7 @@ TYPE=re.compile(r"\b(?:chateaux?|chateaun|castles?|castel|casteth|manoirs?|manor
 BAD=re.compile(r"\b(?:eglises?|chapelles?|church(?:es)?|chapels?|presbyteres?|rector(?:y|ies)|mairies?|town halls?|jardins?|gardens?|routes?|roads?|rues?|streets?|portes?|doorways?|doors?|colonnes?|columns?|statues?|panneaux?|signboards?|interieurs?|interiors?|details?|fenetres?|windows?|niches?|blasons?|maps?|cartes?|plans?|gravures?|paintings?|logos?|plaques?)\b")
 STOP=set("de du des le la les l d un une au aux en a the of in sur sous et saint sainte st ste".split())
 TYPE_WORDS=set("chateau chateaux chateaun castle castles castel casteth manoir manoirs manor manors tour tours tower towers fort forts forteresse forteresses logis donjon donjons citadelle citadelles palais palace palaces maison maisons seigneuriale seigneuriales hotel hotels particulier particuliers".split())
-BAD_TITLE=re.compile(r"\b(?:halls?|lobb(?:y|ies)|salons?|chemins?|paths?|parcs?|parks?|allees?|playgrounds?|aires? de jeux|centres? (?:commercial(?:e|es|s)?|commerciaux)|shopping cent(?:er|re)s?|corniches?|balcons?|balcon(?:y|ies)|portails?|gates?|grilles?|entrees?|entrances?|vue vers|depuis|view from|view towards?)\b")
+BAD_TITLE=re.compile(r"\b(?:halls?|lobb(?:y|ies)|salons?|chemins?|paths?|parcs?|parks?|allees?|playgrounds?|aires? de jeux|centres? (?:commercial(?:e|es|s)?|commerciaux)|shopping cent(?:er|re)s?|corniches?|balcons?|balcon(?:y|ies)|portails?|gates?|grilles?|entrees?|entrances?|vue vers|depuis|view from|view towards?|boites? (?:a|aux) livres?|pigeonniers?|communs?|piscines?|chais?|barriques?|cartes? postales?|archives?|ad|escaliers?|staircases?|stairways?|postcards?)\b")
 def norm(s):
     # Split camelCase before case folding; also handle digit/letter transitions.
     s=str(s or "")
@@ -86,4 +86,6 @@ def fixtures():
         assert rank("Château de Tusey","Vaucouleurs (55)",title,[],None,None)[1]=="new_title_exclusion",title
     assert rank("Château de Tusey","Vaucouleurs (55)","Tusey château.JPG",[],None,None)[0]
     assert rank("Château de Tusey","Vaucouleurs (55)","Tusey château.JPG",["Parcs du département"],None,None)[0], "New title-only exclusions must not exclude broad category"
+    for title in ("Pigeonnier au Château de Tusey.jpg","Château de Tusey - boîte à livres.jpg","Château de Tusey piscine.jpg","Château de Tusey AD 55.jpg","Château de Tusey escalier.jpg"):
+        assert rank("Château de Tusey","Vaucouleurs (55)",title,[],None,None)[1]=="new_title_exclusion",title
     print("CASTLE_V6_FIXTURES_OK",flush=True)
