@@ -1,5 +1,5 @@
 """Re-bucket existing territory IDs from the approved registry without changing geometry."""
-import argparse,collections,hashlib,json,pathlib
+import argparse,collections,hashlib,json,pathlib,re
 from rarity_frozen_delivery import EXPECTED,LABELS,COUNTS,write
 def reclassify(payload,registry):
     assert payload["schema"]==1
@@ -30,10 +30,20 @@ def main():
     assert hashlib.sha256(raw).hexdigest()==EXPECTED
     registry=json.loads(raw);assert collections.Counter(registry.values())==COUNTS
     count=changes=0
+    all_rows={}
     for f in sorted(a.inventory.glob("*.json")):
+        if f.name=="manifest.json":continue
+        assert re.fullmatch(r"(?:[0-9]{2}|2[AB])\.json",f.name),f"Unknown inventory file {f.name}"
         data=json.loads(f.read_text())
         result,changed=reclassify(data,registry)
+        assert not set(all_rows)&set(result["rows"])
+        all_rows.update(result["rows"])
         write(a.out/f.name,result);count+=len(result["rows"]);changes+=changed
     assert count>0
+    manifest=json.loads((a.inventory/"manifest.json").read_text())
+    assert manifest["qualified"]==count
+    manifest["witnesses"]={code:[len(g) for g in all_rows[code][1:]] for code in manifest["witnesses"]}
+    manifest["rarity_registry_sha256"]=EXPECTED
+    write(a.out/"manifest.json",manifest)
     print(json.dumps({"territory_rows":count,"reclassified_memberships":changes,"registry_sha256":EXPECTED,"geometry_unchanged":True}))
 if __name__=="__main__":main()
