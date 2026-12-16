@@ -9,12 +9,25 @@ from photo_v4_recover import coords,load_frozen,distance
 from rarity_frozen_delivery import EXPECTED
 RADII={"lac":600,"cascade":200,"cap":400,"chateau":250,"chapelle":120,"parc":300}
 LABELS=("classique","remarquable","exceptionnelle")
-# Fixed schema prefix validated against the SQL CREATE TABLE. Full SQL string
-# handling for tail columns, including escaped quotes, commas and parentheses.
-PREFIX=re.compile(rb"\((\d+),(\d+),'([^']*)',([01]),-?\d+,-?\d+,(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(?:-?\d+|NULL),('(?:[^'\\]|\\.)*'|NULL),(?:'(?:[^'\\]|\\.)*'|NULL),(?:'(?:[^'\\]|\\.)*'|NULL),(?:'(?:[^'\\]|\\.)*'|NULL)\)")
-EXPECTED_COLS=["gt_id","gt_page_id","gt_globe","gt_primary","gt_lat_int","gt_lon_int","gt_lat","gt_lon","gt_dim","gt_type","gt_name","gt_country","gt_region"]
+# Compile a row parser from the declared schema, not guessed field positions.
+# The same exact column set can appear in either order. SQL escapes are kept intact.
+EXPECTED_COLS=["gt_id","gt_page_id","gt_globe","gt_primary","gt_lat","gt_lon","gt_dim","gt_type","gt_name","gt_country","gt_region","gt_lat_int","gt_lon_int"]
+NUM=rb"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+SQL_STRING=rb"'(?:[^'\\]|\\.|'')*'"
+INTEGER=rb"-?\d+"
+def row_pattern(cols):
+    assert len(cols)==len(EXPECTED_COLS) and set(cols)==set(EXPECTED_COLS),f"Unknown geotag schema {cols}"
+    parts=[]
+    for col in cols:
+        if col in ("gt_lat","gt_lon"):p=NUM
+        elif col in ("gt_id","gt_page_id","gt_lat_int","gt_lon_int"):p=INTEGER
+        elif col=="gt_primary":p=rb"[01]"
+        elif col=="gt_dim":p=rb"(?:"+NUM+rb"|NULL)"
+        else:p=rb"(?:"+SQL_STRING+rb"|NULL)"
+        parts.append(b"(?P<"+col.encode()+b">"+p+b")")
+    return re.compile(rb"\("+b",".join(parts)+rb"\)")
 def read_geo(path,out):
-    cols=[];in_schema=False;stats=collections.Counter();types=collections.Counter()
+    cols=[];in_schema=False;pattern=None;stats=collections.Counter();types=collections.Counter()
     with gzip.open(path,"rb") as stream,gzip.open(out,"wt",encoding="utf-8") as dest:
         for line in stream:
             if line.startswith(b"CREATE TABLE"):
@@ -24,20 +37,22 @@ def read_geo(path,out):
                 if m:cols.append(m[1].decode())
                 if line.startswith(b")"):in_schema=False
             if not line.startswith(b"INSERT INTO "):continue
-            assert cols==EXPECTED_COLS,cols
+            if pattern is None:
+                pattern=row_pattern(cols)
+                print('COMMONS_SQL_SCHEMA',json.dumps(cols),flush=True)
             body=line.split(b" VALUES ",1)[1].strip().rstrip(b";")
             end=0
-            for m in PREFIX.finditer(body):
-                assert body[end:m.start()] in (b"",b","),"Unparsed geotag SQL row"
+            for m in pattern.finditer(body):
+                assert body[end:m.start()] in (b"",b","),f"Unparsed geotag SQL row near offset {end}: {body[end:end+240]!r}"
                 end=m.end();stats["world_rows"]+=1
-                if m[3]!=b"earth":continue
-                lat,lon=float(m[5]),float(m[6])
+                if m["gt_globe"]!=b"'earth'":continue
+                lat,lon=float(m["gt_lat"]),float(m["gt_lon"])
                 if not (41<=lat<=52 and -6<=lon<=10):continue
-                kind=m[7].strip(b"'").decode("utf-8",errors="replace")
-                r=[int(m[2]),lat,lon,kind,int(m[4])]
+                kind=m["gt_type"].strip(b"'").decode("utf-8",errors="replace")
+                r=[int(m["gt_page_id"]),lat,lon,kind,int(m["gt_primary"])]
                 dest.write(json.dumps(r,separators=(",",":"))+"\n")
                 stats["france_bbox_rows"]+=1;types[kind]+=1
-            assert end==len(body),"Incomplete SQL parsing"
+            assert end==len(body),f"Incomplete SQL parsing near {end}: {body[end:end+240]!r}"
     assert stats["world_rows"]>100000 and stats["france_bbox_rows"]>10000,dict(stats)
     return {**stats,"coordinate_types":dict(types)}
 def sphere(lat,lon):
