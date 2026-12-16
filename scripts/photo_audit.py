@@ -11,8 +11,12 @@ P.add_argument('--direct-category',action='store_true')
 P.add_argument('--title-search',action='store_true',help='Complement exact names with bounded title-token search')
 P.add_argument('--missing-only',action='store_true',help='Sample only places without a photo reference')
 from photo_title_search import title_query
-from photo_identity_v2 import discover as discover_v2, evidence_rank, subject_match
+from photo_identity_v2 import discover as discover_v2, evidence_rank, subject_match, near
+from photo_batch_fast import prefetch_entities, prefetch_files, p18, file_key
 from photo_deep_v3 import deep_discover, visual_penalty
+P.add_argument('--fast-batch',action='store_true',help='Prefetch Wikidata entities and direct image metadata in groups')
+P.add_argument('--fast-early',action='store_true',help='For classics only: stop at a strongly corroborated direct photo; still requires review')
+P.add_argument('--request-cache',type=pathlib.Path,help='Optional reusable public-response cache; excludes failures')
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
@@ -25,16 +29,38 @@ P.add_argument('--national-sample',action='store_true',help='Deterministic regio
 a=P.parse_args()
 UA={'User-Agent':'CimesPhotoAudit/1.0 (contact@novsite.fr)'}
 errors=collections.Counter()
+request_stats=collections.Counter()
+fast_entities={};fast_files={}
+import hashlib
+if a.fast_early and not a.fast_batch:P.error('--fast-early requires --fast-batch')
+if a.request_cache:a.request_cache.mkdir(parents=True,exist_ok=True)
 # User visual feedback is scoped to the exact place and filename; never grants rights or publication approval.
 calibration={}
 for calibration_path in sorted(pathlib.Path(__file__).parent.glob('photo_calibration_*.json')):
     for row in json.loads(calibration_path.read_text(encoding='utf-8'))['entries']:
         calibration[(str(row['place_id']),row['file'])]=row
 def request(url,params):
+    cached=None
+    if a.request_cache:
+        cached=a.request_cache/(hashlib.sha256((url+'?'+urllib.parse.urlencode(sorted(params.items()))).encode()).hexdigest()+'.json')
+        try:
+            if time.time()-cached.stat().st_mtime<7*86400:
+                data=json.loads(cached.read_text())
+                if isinstance(data,(dict,list)) and not (isinstance(data,dict) and 'error' in data):
+                    request_stats['cache_hits']+=1;return data
+        except (OSError,ValueError):pass
+    request_stats['network']+=1
     time.sleep(0.7)
     try:
         with urllib.request.urlopen(urllib.request.Request(url+'?'+urllib.parse.urlencode(params),headers=UA),timeout=25) as r:
-            return json.load(r)
+            data=json.load(r)
+            if isinstance(data,dict) and 'error' in data:
+                errors['APIError']+=1;return {}
+            if cached:
+                try:
+                    tmp=cached.with_suffix('.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False));tmp.replace(cached)
+                except OSError:pass
+            return data
     except Exception as e:
         errors[type(e).__name__]+=1
         if getattr(e,'code',None) in (429,503):
@@ -97,6 +123,31 @@ def classify(p, file, sources, metadata, coordinates=None):
 def distance(p):
     return math.hypot((p['lat']-45.1885)*111.2,(p['lon']-5.7245)*78.3)
 commons='https://commons.wikimedia.org/w/api.php'
+def review_pages(p,results,pages,category_evidence):
+    out=[]
+    for page in pages:
+        ii=next(iter(page.get('imageinfo',[])),{})
+        md=ii.get('extmetadata',{})
+        lic=md.get('LicenseShortName',{}).get('value','')
+        artist=md.get('Artist',{}).get('value','')
+        if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain|Domaine public',lic,re.I):
+            file=page['title'].removeprefix('File:')
+            sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
+            quality=classify(p,file,sources,md,page.get('coordinates',[]))
+            if a.deep_v3:
+                if visual_penalty(p,file):quality='weak'
+                elif quality=='weak' and ('depicts-p180' in sources or 'deep-p18' in sources) and subject_match(p.get('n',''),file):quality='review'
+            feedback=calibration.get((str(p['id']),file),{})
+            identity_assessment=feedback.get('identity_assessment','unverified')
+            identity_hold=identity_assessment in ('suspected_mismatch','wrong_subject')
+            if feedback.get('visual_feedback')=='rejected' or identity_assessment=='wrong_subject':
+                quality='reject'
+            elif identity_hold:
+                quality='weak'
+            # Preserve identity evidence for accepted weak candidates; visual review is separate.
+            out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'category_evidence':category_evidence.get(file.replace('_',' ').casefold(),[]),'coordinates':page.get('coordinates',[]),'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+    return out
+
 def search(p):
     results={}
     def add(file,source):
@@ -109,10 +160,24 @@ def search(p):
             if pid==str(p['id']) and feedback.get('visual_feedback') in ('preferred','accepted'):
                 add(file,'visual-calibration')
     if p.get('wd'):
-        j=request('https://www.wikidata.org/w/api.php',{'action':'wbgetentities','ids':p['wd'],'props':'claims|sitelinks','sitefilter':'frwiki','format':'json'})
-        e=j.get('entities',{}).get(p['wd'],{})
-        for claim in e.get('claims',{}).get('P18',[]):
-            add(claim.get('mainsnak',{}).get('datavalue',{}).get('value'),'wikidata')
+        e=fast_entities.get(p['wd'])
+        if e is None:
+            j=request('https://www.wikidata.org/w/api.php',{'action':'wbgetentities','ids':p['wd'],'props':'claims|sitelinks','sitefilter':'frwiki','format':'json'})
+            e=j.get('entities',{}).get(p['wd'],{})
+        else:request_stats['batched_entity_hits']+=1
+        for file in p18(e):add(file,'wikidata')
+        if a.fast_early and not p.get('img') and not any(pid==str(p['id']) for pid,_ in calibration):
+            # Early exit only for a named, direct photo with nearby coordinates,
+            # full metadata and no warning. Not approval or a visual assessment.
+            direct_pages=[fast_files[file_key(file)] for file in p18(e) if file_key(file) in fast_files]
+            direct_candidates=review_pages(p,results,direct_pages,{})
+            good=[c for c in direct_candidates if c['quality']=='priority_review' and not c['identity_hold']
+                  and subject_match(p.get('n',''),c['file']) and near(p,c['coordinates'],200)
+                  and not visual_penalty(p,c['file']) and not c.get('restrictions')
+                  and c.get('license_url') and c.get('thumb') and min(c['width'],c['height'])>=600]
+            if good:
+                request_stats['early_exits']+=1
+                return good
         if a.direct_category:
             categories=[]
             for claim in e.get('claims',{}).get('P373',[]):
@@ -143,34 +208,15 @@ def search(p):
     recovered_qid=deep_discover(p,request,add) if a.deep_v3 else None
     out=[]
     if results:
-        pages=[]
-        names=list(results)
+        pages=[fast_files[file_key(f)] for f in results if file_key(f) in fast_files]
+        names=[f for f in results if file_key(f) not in fast_files]
+        request_stats['batched_file_hits']+=len(pages)
         for start in range(0,len(names),40):
             params={'action':'query','titles':'|'.join('File:'+f for f in names[start:start+40]),'prop':'imageinfo|coordinates' if a.identity_v2 else 'imageinfo','iiprop':'url|size|mime|extmetadata','iiextmetadatafilter':'Artist|LicenseShortName|ImageDescription|LicenseUrl|AttributionRequired|Restrictions','iiurlwidth':320,'format':'json'}
             if a.identity_v2:params['coprimary']='all'
             j=request(commons,params)
             pages.extend(j.get('query',{}).get('pages',{}).values())
-        for page in pages:
-            ii=next(iter(page.get('imageinfo',[])),{})
-            md=ii.get('extmetadata',{})
-            lic=md.get('LicenseShortName',{}).get('value','')
-            artist=md.get('Artist',{}).get('value','')
-            if ii.get('mime') in ('image/jpeg','image/png','image/webp') and min(ii.get('width',0),ii.get('height',0))>=300 and artist and re.fullmatch(r'CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)|CC0(?: 1\.0)?|Public domain|Domaine public',lic,re.I):
-                file=page['title'].removeprefix('File:')
-                sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
-                quality=classify(p,file,sources,md,page.get('coordinates',[]))
-                if a.deep_v3:
-                    if visual_penalty(p,file):quality='weak'
-                    elif quality=='weak' and ('depicts-p180' in sources or 'deep-p18' in sources) and subject_match(p.get('n',''),file):quality='review'
-                feedback=calibration.get((str(p['id']),file),{})
-                identity_assessment=feedback.get('identity_assessment','unverified')
-                identity_hold=identity_assessment in ('suspected_mismatch','wrong_subject')
-                if feedback.get('visual_feedback')=='rejected' or identity_assessment=='wrong_subject':
-                    quality='reject'
-                elif identity_hold:
-                    quality='weak'
-                # Preserve identity evidence for accepted weak candidates; visual review is separate.
-                out.append({'file':file,'lic':lic,'license_url':md.get('LicenseUrl',{}).get('value'),'restrictions':md.get('Restrictions',{}).get('value'),'page':ii.get('descriptionurl'),'sources':sources,'category_evidence':category_evidence.get(file.replace('_',' ').casefold(),[]),'coordinates':page.get('coordinates',[]),'quality':quality,'visual_feedback':feedback.get('visual_feedback'),'identity_assessment':identity_assessment,'identity_hold':identity_hold,'visual_feedback_reason':feedback.get('reason'),'visual_hint':('illustration_or_other' if re.search(r'\b(gravure|dessin|painting|illustration|watercolor|aquarelle)\b',norm(file)) else 'unknown'),'thumb':ii.get('thumburl'),'artist':re.sub(r'<[^>]+>',' ',artist).strip(),'width':ii.get('width'),'height':ii.get('height'),'review_required':True})
+        out=review_pages(p,results,pages,category_evidence)
     if a.identity_v2:
         out.sort(key=lambda c:(c.get('quality')=='reject',c.get('identity_hold',False),c.get('visual_feedback')!='preferred',c.get('visual_feedback')!='accepted',{'priority_review':0,'review':1,'weak':2,'reject':3}.get(c.get('quality'),4)))
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
@@ -229,7 +275,11 @@ elif a.diverse:
     while any(groups.values()):
         for k in keys:
             if groups[k]: queue.append(groups[k].pop(0))
-for p in queue[a.offset:a.offset+a.limit]:
+selected_queue=queue[a.offset:a.offset+a.limit]
+if a.fast_batch:
+    fast_entities=prefetch_entities(selected_queue,request)
+    fast_files=prefetch_files([f for e in fast_entities.values() for f in p18(e)],request)
+for p in selected_queue:
     before=errors.copy()
     candidates=search(p)
     rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'region':p.get('audit_region'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'request_errors':dict(errors-before),'candidates':candidates})
@@ -250,6 +300,8 @@ report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
 report['identity_v2']=a.identity_v2
 report['deep_v3']=a.deep_v3
+report['fast_batch']=a.fast_batch
+report['request_stats']=dict(request_stats)
 report['sample_mode']='national_region_family_balanced' if a.national_sample else 'diverse_categories_within_45km' if a.diverse else 'default'
 report['sample_regions']=dict(collections.Counter(r['region'] for r in rows))
 report['sample_families']=dict(collections.Counter(r['family'] for r in rows))
