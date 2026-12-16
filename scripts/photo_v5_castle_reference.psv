@@ -1,0 +1,51 @@
+numero|id|pageid|verdict|commune|code_insee
+1|n14096256802|202472331|correct|Salles (33)|33498
+2|w195374913|81161648|incorrect|Monlaur-Bernet (32)|32272
+3|n8790294517|62304193|correct|Les Coteaux Périgourdins (24)|24117
+4|w703516786|37081850|incertain|Bouniagues (24)|24054
+5|w301578524|36827975|correct|Mayet (72)|72191
+6|w280742355|16380416|incorrect|Villarzel-Cabardès (11)|11416
+7|w418357827|102789221|correct|Jouac (87)|87080
+8|w80595911|93936579|correct|Antony (92)|92002
+9|w65686939|106595368|incorrect|Bétous (32)|32049
+10|w253006449|17280412|correct|Juvigny Val d'Andaine (61)|61211
+11|w240471233|78368878|incertain|Saint-Juire-Champgillon (85)|85235
+12|n5064663122|37500037|correct|Rives-du-Fougerais (85)|85292
+13|w396545042|148277567|correct|Montgaillard (40)|40195
+14|w110249246|128690152|correct|Les Brouzils (85)|85038
+15|n12199438704|62507719|incorrect|Saint Geniez d'Olt et d'Aubrac (12)|12224
+16|w369559864|74579677|incorrect|Le Quesnel (80)|80652
+17|w47717753|40480745|correct|Nossoncourt (88)|88333
+18|n11024786093|23586538|correct|Montredon-des-Corbières (11)|11255
+19|w233685594|121920675|incorrect|Marsanne (26)|26176
+20|w254990678|6047748|incorrect|Sorges et Ligueux en Périgord (24)|24540
+21|w126373100|33709403|incorrect|Châtenoy-le-Royal (71)|71118
+22|w76981491|85633508|incertain|Port-Saint-Père (44)|44133
+23|w326148743|16810915|incorrect|Saint-Victor-de-Malcap (30)|30303
+24|w177661789|176319041|correct|Gussignies (59)|59277
+25|w65683318|58637417|incorrect|Saint-Dizier (52)|52448
+26|w127979762|99652652|correct|Neuville-sur-Saône (69)|69143
+27|a496164344|16556767|correct|Frazé (28)|28161
+28|w443838235|16498929|incorrect|Commeny (95)|95169
+29|w459160769|69303550|correct|Flize (08)|08173
+30|w90338086|69854760|incorrect|Lyon (69)|69123
+31|w191078211|112358221|incorrect|Laissaud (73)|73141
+32|w328199243|152782694|incorrect|Bonneville-Aptot (27)|27083
+33|w192615010|114572993|incorrect|Prades-le-Lez (34)|34217
+34|n4380481590|19380824|incertain|Locmaria-Plouzané (29)|29130
+35|w92655741|110594996|correct|Saint-Dier-d'Auvergne (63)|63334
+36|w372130715|142980372|incorrect|Langé (36)|36092
+37|w1421107239|11457132|correct|Lazenay (18)|18124
+38|n3982555677|32236151|correct|Montrevault-sur-Èvre (49)|49218
+39|n4790095133|129209677|correct|Saint-Vincent-de-Boisset (42)|42294
+40|w195175297|112622668|incertain|Rodelle (12)|12201
+41|w247627307|110601851|correct|Beauvoir-Wavans (62)|62881
+42|n8021914290|41373354|incorrect|Eugénie-les-Bains (40)|40097
+43|w297555850|10899794|correct|Génos (65)|65195
+44|w59539574|203438545|incorrect|Aix-en-Provence (13)|13001
+45|w73576267|15654218|incertain|Briançon (05)|05023
+46|w652624097|79211061|correct|Orquevaux (52)|52369
+47|w311807711|35118030|correct|Bruniquel (82)|82026
+48|w71229690|53554578|correct|Les Barils (27)|27038
+49|w181591266|116448775|incorrect|Huisseau-sur-Cosson (41)|41104
+50|n11276827880|30484841|incorrect|Langrune-sur-Mer (14)|14354
