@@ -1,0 +1,53 @@
+name: PHOTO V3 - Grenoble regression
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-v3-grenoble.yml']
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: enrichi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Six permanent witnesses
+        run: |
+          echo '["n2876574206","n582648418","n7734137126","w68283896","w68283920","w28696571"]' > witnesses.json
+          python -m py_compile scripts/photo_audit.py scripts/photo_identity_v2.py
+          python -m unittest discover -s scripts -p test_photo_identity_v2.py -v
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --ids-file witnesses.json --identity-v2 --direct-category --title-search --limit 6
+      - name: Check visual preference preservation and report remaining gaps
+        run: |
+          python - <<'PY'
+          import json
+          r=json.load(open('photo-audit.json'))
+          assert r['complete'] and r['searched']==6 and not r['errors']
+          for row in r['results']:
+              print(row['id'],row['name'],'current:',row['existing'])
+              for c in row['candidates'][:8]:
+                  print({k:c.get(k) for k in ('file','lic','artist','quality','visual_feedback','sources','page')})
+              if row['id']=='w28696571':
+                  preferred=[c for c in row['candidates'] if c.get('file')=='Tour Perret, Grenoble, abc2.jpg']
+                  assert preferred and preferred[0]['visual_feedback']=='preferred', 'Previously preferred Tour Perret image missing from review'
+                  assert row['candidates'][0]['file']==preferred[0]['file'], 'Preferred image not first in review'
+          assert r['automatically_approved']==0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grenoble-six-witnesses
+          path: |
+            photo-audit.json
+            photo-review.html
