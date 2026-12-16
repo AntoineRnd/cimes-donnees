@@ -17,6 +17,7 @@ P.add_argument('--diverse',action='store_true',help='Stratified local sample, no
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
 P.add_argument('--catalogue-root',default='data')
+P.add_argument('--ids-file',help='JSON list of exact catalogue IDs to audit')
 P.add_argument('--identity-v2',action='store_true',help='Use local subject categories, titles and all coordinates')
 P.add_argument('--national-sample',action='store_true',help='Deterministic regional/category sample of missing references')
 a=P.parse_args()
@@ -175,6 +176,11 @@ for path in paths:
         if a.diverse and distance(p)>45:continue
         if a.name and norm(a.name).strip() not in norm(p.get('n','')):continue
         places.setdefault(str(p['id']),dict(p, audit_region=path.parent.parent.name))
+if a.ids_file:
+    ids=json.loads(pathlib.Path(a.ids_file).read_text())
+    assert isinstance(ids,list) and len(ids)==len(set(ids)), 'Invalid ID list'
+    assert set(ids)<=set(places), 'Missing requested IDs in catalogue'
+    places={id:places[id] for id in ids}
 missing=[p for p in places.values() if not p.get('img')]
 rows=[]
 queue=sorted((missing if a.missing_only else places.values()),key=lambda p:(bool(p.get('img')),str(p['id'])))
