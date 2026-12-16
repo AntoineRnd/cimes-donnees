@@ -1,0 +1,36 @@
+name: PHOTO - consolidate saved reviews
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-consolidate-reviews.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  consolidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: atlas-v1-delivery
+      - name: Recover saved audit results only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p saved
+          for id in 16985594983 16989865895 16989901456 16992488764; do
+            mkdir -p "saved/$id"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+            unzip -q "/tmp/$id.zip" -d "saved/$id"
+          done
+      - name: Deduplicate and prepare visual batches
+        run: |
+          python3 scripts/photo_consolidate_reviews.py --inputs saved --rarity reference/atlas-v1-delivery/shards --output review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-consolidated-review
+          path: review/
