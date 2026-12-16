@@ -12,11 +12,13 @@ P.add_argument('--title-search',action='store_true',help='Complement exact names
 P.add_argument('--missing-only',action='store_true',help='Sample only places without a photo reference')
 from photo_title_search import title_query
 from photo_identity_v2 import discover as discover_v2, evidence_rank, subject_match
+from photo_deep_v3 import deep_discover, visual_penalty
 P.add_argument('--offset',type=int,default=0)
 P.add_argument('--diverse',action='store_true',help='Stratified local sample, not a coverage estimate')
 P.add_argument('--name',default='',help='Filter exact test cases by normalized name substring')
 P.add_argument('--output',default='photo-audit.json')
 P.add_argument('--catalogue-root',default='data')
+P.add_argument('--deep-v3',action='store_true',help='Bounded additional identity and photo sources')
 P.add_argument('--ids-file',help='JSON list of exact catalogue IDs to audit')
 P.add_argument('--identity-v2',action='store_true',help='Use local subject categories, titles and all coordinates')
 P.add_argument('--national-sample',action='store_true',help='Deterministic regional/category sample of missing references')
@@ -138,6 +140,7 @@ def search(p):
             for row in j.get('query',{}).get('search',[]):
                 add(row.get('title','').removeprefix('File:'),'commons-title-tokens')
     category_evidence=discover_v2(p,request,add) if a.identity_v2 else {}
+    recovered_qid=deep_discover(p,request,add) if a.deep_v3 else None
     out=[]
     if results:
         pages=[]
@@ -156,6 +159,9 @@ def search(p):
                 file=page['title'].removeprefix('File:')
                 sources=sorted({source for candidate, origins in results.items() if candidate.replace('_',' ').strip().casefold()==file.replace('_',' ').strip().casefold() for source in origins})
                 quality=classify(p,file,sources,md,page.get('coordinates',[]))
+                if a.deep_v3:
+                    if visual_penalty(p,file):quality='weak'
+                    elif quality=='weak' and ('depicts-p180' in sources or 'deep-p18' in sources) and subject_match(p.get('n',''),file):quality='review'
                 feedback=calibration.get((str(p['id']),file),{})
                 identity_assessment=feedback.get('identity_assessment','unverified')
                 identity_hold=identity_assessment in ('suspected_mismatch','wrong_subject')
@@ -168,7 +174,7 @@ def search(p):
     if a.identity_v2:
         out.sort(key=lambda c:(c.get('quality')=='reject',c.get('identity_hold',False),c.get('visual_feedback')!='preferred',c.get('visual_feedback')!='accepted',{'priority_review':0,'review':1,'weak':2,'reject':3}.get(c.get('quality'),4)))
     # Openverse is a discovery source only: non-Commons images need separate rights and hosting review.
-    if name and not out:
+    if name and (not out or (a.deep_v3 and not any(c.get('quality') in ('priority_review','review') for c in out))):
         j=request('https://api.openverse.org/v1/images/',{'q':name,'license':'cc0,pdm,by,by-sa','page_size':3})
         for row in j.get('results',[]):
             out.append({'source':'openverse','title':row.get('title'),'page':row.get('foreign_landing_url'),'lic':row.get('license'),'quality':'weak','review_required':True})
@@ -224,8 +230,9 @@ elif a.diverse:
         for k in keys:
             if groups[k]: queue.append(groups[k].pop(0))
 for p in queue[a.offset:a.offset+a.limit]:
+    before=errors.copy()
     candidates=search(p)
-    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'region':p.get('audit_region'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'candidates':candidates})
+    rows.append({'id':p['id'],'name':p.get('n'),'type':p.get('c'),'family':p.get('f'),'region':p.get('audit_region'),'lat':p['lat'],'lon':p['lon'],'existing':p.get('img'),'request_errors':dict(errors-before),'candidates':candidates})
     if len(rows)%20==0:print('Reviewed candidates for',len(rows),flush=True)
     if sum(errors.values())>=30:break
 report={'total':len(places),'existing_references':len(places)-len(missing),'searched':len(rows),'with_candidates':sum(bool(r['candidates']) for r in rows),'errors':dict(errors),'results':rows}
@@ -242,6 +249,7 @@ report['offset']=a.offset
 report['next_offset']=a.offset+len(rows)
 report['automatically_approved']=0
 report['identity_v2']=a.identity_v2
+report['deep_v3']=a.deep_v3
 report['sample_mode']='national_region_family_balanced' if a.national_sample else 'diverse_categories_within_45km' if a.diverse else 'default'
 report['sample_regions']=dict(collections.Counter(r['region'] for r in rows))
 report['sample_families']=dict(collections.Counter(r['family'] for r in rows))
