@@ -7,7 +7,7 @@ from photo_v4_recover import coords,distance
 WITNESSES={
  "n433265195":"Chamechaude",
  "n26862779":"Dent de Crolles",
- "n1508804918":"Moucherotte",
+ "n1508804918":"Le Moucherotte",
 }
 def main():
     p=argparse.ArgumentParser()
