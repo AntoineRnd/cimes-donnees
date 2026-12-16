@@ -1,0 +1,65 @@
+name: PHOTO V4 - national Commons resume
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-national-commons-resume.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v4-national
+  cancel-in-progress: false
+jobs:
+  national:
+    runs-on: ubuntu-latest
+    timeout-minutes: 290
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore national plan and completed castle evidence
+        run: |
+          set -euo pipefail
+          mkdir -p national-plan national-results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d national-plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d national-results
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("national-results/chateau/summary.json")
+          s=json.loads(p.read_text())
+          assert s["places"]==7224 and s["candidate_places"]==868 and s["metadata_pending"]==0 and not s["commons_errors"]
+          assert pathlib.Path("national-results/chateau/results.json").is_file()
+          assert pathlib.Path("national-results/chateau/control-diagnosis.json").is_file()
+          print("CASTLE_COMMONS_PRESERVED",s["candidate_places"])
+          for f in ("chapelle","lac","cascade","autres_categories"):
+              assert pathlib.Path("national-plan",f+".json").is_file()
+          PY
+      - name: Continue independent Commons families without contacting Wikidata
+        run: |
+          set -euo pipefail
+          for family in chapelle lac cascade autres_categories; do
+            mkdir -p "national-results/$family"
+            python3 -u scripts/photo_v4_national.py process --plan national-plan --family "$family" --minutes 55 --skip-wikidata --output "national-results/$family"
+          done
+      - name: Summarize Commons-only family coverage and deferred Wikidata
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          summaries=[json.loads(p.read_text()) for p in pathlib.Path("national-results").glob("*/summary.json")]
+          assert len(summaries)==5
+          assert all(not s["commons_errors"] and s["metadata_pending"]==0 and s["category_pending"]==0 for s in summaries)
+          total={"candidate_places":sum(s["candidate_places"] for s in summaries),"places":sum(s["places"] for s in summaries),"qid_pending":sum(s["qid_pending"] for s in summaries),"validated":0,"published":0,"families":summaries}
+          pathlib.Path("national-results/commons-summary.json").write_text(json.dumps(total,ensure_ascii=False,indent=2))
+          print("NATIONAL_COMMONS_SUMMARY",json.dumps({k:v for k,v in total.items() if k!="families"}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-national-commons-resume
+          path: national-results/
+          if-no-files-found: warn
+          retention-days: 30
