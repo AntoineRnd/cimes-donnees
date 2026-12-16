@@ -1,0 +1,115 @@
+name: PHOTO - accelerated parallel production
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-fast-production.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-fast-production
+  cancel-in-progress: false
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: enrichi
+      - name: Recover disjoint batches from existing plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16994032561/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d plan
+          python3 -m py_compile scripts/photo_audit.py scripts/photo_batch_fast.py
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('plan')
+          active=set()
+          for tier in (0,1,2):
+              files=sorted(p.glob(f'tier-{tier}-*.json'))
+              if files:active.update(json.loads(files[0].read_text()))
+          chosen=set()
+          for tier in (1,0):
+              files=sorted(p.glob(f'tier-{tier}-*.json'))
+              assert len(files)>=2
+              ids=json.loads(files[1].read_text())[:100]
+              assert len(ids)==100 and len(set(ids))==100 and not set(ids)&(active|chosen)
+              chosen.update(ids)
+              for i in range(2):
+                  out=pathlib.Path(f'fast-{tier}-{i+1}')
+                  out.mkdir()
+                  (out/'ids.json').write_text(json.dumps(ids[i*50:(i+1)*50]))
+          print('Disjoint new places:',len(chosen))
+          PY
+      - name: Process fast-1-1 (50 new places)
+        run: |
+          python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file fast-1-1/ids.json --fast-batch --request-cache public-cache --identity-v2 --direct-category --title-search --limit 50 --output fast-1-1/photo-audit.json
+          mv photo-review.html fast-1-1/photo-review.html
+          python3 - <<'PY'
+          import json
+          r=json.load(open('fast-1-1/photo-audit.json'))
+          print(json.dumps({k:r.get(k) for k in ('searched','complete','errors','missing_with_review_candidates','new_priority_places','request_stats','automatically_approved')}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-1-1
+          path: fast-1-1/
+          if-no-files-found: warn
+      - name: Process fast-1-2 (50 new places)
+        run: |
+          python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file fast-1-2/ids.json --fast-batch --request-cache public-cache --identity-v2 --direct-category --title-search --limit 50 --output fast-1-2/photo-audit.json
+          mv photo-review.html fast-1-2/photo-review.html
+          python3 - <<'PY'
+          import json
+          r=json.load(open('fast-1-2/photo-audit.json'))
+          print(json.dumps({k:r.get(k) for k in ('searched','complete','errors','missing_with_review_candidates','new_priority_places','request_stats','automatically_approved')}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-1-2
+          path: fast-1-2/
+          if-no-files-found: warn
+      - name: Process fast-0-1 (50 new places)
+        run: |
+          python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file fast-0-1/ids.json --fast-batch --request-cache public-cache --fast-early --limit 50 --output fast-0-1/photo-audit.json
+          mv photo-review.html fast-0-1/photo-review.html
+          python3 - <<'PY'
+          import json
+          r=json.load(open('fast-0-1/photo-audit.json'))
+          print(json.dumps({k:r.get(k) for k in ('searched','complete','errors','missing_with_review_candidates','new_priority_places','request_stats','automatically_approved')}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-0-1
+          path: fast-0-1/
+          if-no-files-found: warn
+      - name: Process fast-0-2 (50 new places)
+        run: |
+          python3 scripts/photo_audit.py --catalogue-root reference/enrichi --national --ids-file fast-0-2/ids.json --fast-batch --request-cache public-cache --fast-early --limit 50 --output fast-0-2/photo-audit.json
+          mv photo-review.html fast-0-2/photo-review.html
+          python3 - <<'PY'
+          import json
+          r=json.load(open('fast-0-2/photo-audit.json'))
+          print(json.dumps({k:r.get(k) for k in ('searched','complete','errors','missing_with_review_candidates','new_priority_places','request_stats','automatically_approved')}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-0-2
+          path: fast-0-2/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-public-cache
+          path: public-cache/
+          if-no-files-found: ignore
