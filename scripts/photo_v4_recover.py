@@ -52,11 +52,14 @@ def ingest(root):
     return places,counts,sources
 
 def load_frozen(path,expected_sha):
-    # Explicit, verified ID->0/1/2 mapping exported from the final registry.
+    # Accept the exact frozen source labels and normalize in memory.
     raw=path.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=expected_sha:raise ValueError("Frozen rarity checksum mismatch")
     j=json.loads(raw)
-    if not isinstance(j,dict) or not j or any(type(v) is not int or v not in (0,1,2) for v in j.values()):raise ValueError("Invalid frozen rarity mapping")
+    if not isinstance(j,dict) or not j:raise ValueError("Invalid frozen rarity mapping")
+    labels={"classique":0,"remarquable":1,"exceptionnelle":2}
+    if all(isinstance(v,str) and v in labels for v in j.values()):return {k:labels[v] for k,v in j.items()}
+    if any(type(v) is not int or v not in (0,1,2) for v in j.values()):raise ValueError("Invalid frozen rarity mapping")
     return j
 
 def main():
