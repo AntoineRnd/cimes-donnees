@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "policy": "No automatic deletion or publication; review identity, subject, rights and independent collection value separately.",
+  "entries": [
+    {
+      "id": "n7734137126",
+      "name": "Centre d'art Bastille",
+      "status": "unresolved",
+      "candidate": "Touristes Bastille - Grenoble.JPG",
+      "source": "https://commons.wikimedia.org/wiki/File:Touristes_Bastille_-_Grenoble.JPG",
+      "evidence": "Description mentions entrance at foot of stairs; visual prominence unverified",
+      "alternative_sources": [
+        "https://cab-grenoble.net/informations-pratiques/",
+        "https://linktr.ee/centredartbastille"
+      ],
+      "decision": "hold; verify photograph and reuse rights; consider grouping only after review"
+    }
+  ]
+}
