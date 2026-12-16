@@ -1,7 +1,7 @@
 """V5 full coverage over frozen 868 V4 candidate places and independent audit.
 No selection based on old visual verdicts; they are used only for regression reporting.
 """
-import argparse,collections,csv,io,json,pathlib,random
+import argparse,collections,csv,io,json,pathlib,random,time,urllib.error
 from PIL import Image,ImageOps,ImageDraw,ImageFont
 from photo_v4_castle_review import commune,get,thumb_url,wrap,FONT,BOLD
 from photo_v5_castle_selection import candidates,fixtures,OLD_SEED,NEW_SEED
@@ -91,6 +91,9 @@ def main():
     cp=a.output/"coverage-progress.json"
     processed=json.loads(cp.read_text()) if cp.exists() else []
     done={r["id"] for r in processed}
+    assert len(done)==len(processed) and done<=set(by_id),"Invalid checkpoint IDs"
+    for r in processed:
+        assert r['name']==by_id[r['id']]['name'] and r['rarity']==by_id[r['id']]['rarity'],"Checkpoint identity mismatch"
     # Evaluate old sample first, but never let the reference verdict influence ranking.
     ordered=[by_id[r["id"]] for r in refs]+[r for r in original if r["id"] not in old_ids]
     def checkpoint():
@@ -115,7 +118,19 @@ def main():
         p=plan[r["id"]]
         ref=old_ref.get(r["id"])
         try:
-            locality,insee=(ref["commune"],ref["code_insee"]) if ref else commune(p)
+            if ref:
+                locality,insee=ref["commune"],ref["code_insee"]
+            else:
+                for attempt in range(3):
+                    try:
+                        locality,insee=commune(p)
+                        break
+                    except (TimeoutError,urllib.error.URLError) as exc:
+                        # Backoff on transport failures only; do not retry an
+                        # explicit HTTP rejection after the shared downloader.
+                        if isinstance(exc,urllib.error.HTTPError) or attempt==2:
+                            raise
+                        time.sleep(10*(attempt+1))
         except Exception as e:
             checkpoint()
             write_json(a.output/"coverage-blocker.json",{"id":r["id"],"error":str(e)})
