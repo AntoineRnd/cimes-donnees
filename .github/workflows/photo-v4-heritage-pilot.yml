@@ -1,0 +1,56 @@
+name: PHOTO V4 - heritage tables pilot
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-heritage-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: photo-v4-heritage-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5'
+      - uses: actions/cache/restore@v4
+        with:
+          path: photo-v4-heritage-cache
+          key: photo-v4-heritage-${{ github.run_id }}
+          restore-keys: photo-v4-heritage-
+      - name: Verify existing pilot tests and heritage parser
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_photo_v4*.py' -v
+          PYTHONPATH=scripts python3 - <<'PY'
+          from photo_v4_heritage_pilot import parse,choose
+          h='<table><tr><td>Château de Test</td><td>Commune</td><td><span class="geo">45.0; 5.0</span></td><td><a href="https://pop.culture.gouv.fr/notice/merimee/PA00123456">PA00123456</a></td><td><a href="./Fichier:Test.jpg"><img src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Test.jpg/100px-Test.jpg"/></a></td></tr></table>'
+          rows=parse(h,'fixture','38')
+          assert len(rows)==1 and rows[0]['file']=='Test.jpg'
+          assert choose({'n':'Château de Test','lat':45,'lon':5},rows)['method']=='exact_name_near_subject'
+          assert choose({'n':'Château de Test','lat':46,'lon':5},rows) is None
+          assert choose({'ref:mhs':'PA00123456','lat':45,'lon':5},rows)['method']=='merimee_exact'
+          PY
+      - name: Join heritage tables to frozen catalogue (no Wikidata)
+        run: |
+          python3 scripts/photo_v4_heritage_pilot.py --catalogue reference --registry rarity-frozen-v1.json --departments scripts/photo_v4_pilot_ids.json --output heritage-pilot --cache photo-v4-heritage-cache
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-heritage-pilot
+          path: heritage-pilot/
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: photo-v4-heritage-cache
+          key: photo-v4-heritage-${{ github.run_id }}
