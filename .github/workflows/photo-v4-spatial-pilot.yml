@@ -37,6 +37,9 @@ jobs:
           rows=list(row_pattern(EXPECTED_COLS).finditer(body))
           assert len(rows)==2 and rows[0]['gt_page_id']==b'42' and rows[0]['gt_type']==b"'camera'"
           assert rows[0].start()==0 and rows[-1].end()==len(body)
+          real_row=b"(53659,18844067,'earth',1,7.24165010,0.00000000,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"
+          actual=row_pattern(EXPECTED_COLS).fullmatch(real_row)
+          assert actual and actual['gt_lat_int']==b'NULL' and actual['gt_page_id']==b'18844067'
           old_cols=EXPECTED_COLS[:4]+EXPECTED_COLS[-2:]+EXPECTED_COLS[4:-2]
           old=b"(1,42,'earth',1,4500,500,45.0,5.0,NULL,'camera',NULL,NULL,NULL)"
           assert row_pattern(old_cols).fullmatch(old)['gt_lat']==b'45.0'
