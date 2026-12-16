@@ -1,0 +1,105 @@
+name: PHOTO V6 - audit 387 remarquables et filtre visuel
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v6-castle-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v6-castle-review
+  cancel-in-progress: false
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore frozen V4 and V5 evidence
+        run: |
+          set -euo pipefail
+          mkdir -p saved/plan saved/results saved/v5
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d saved/plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17031401834/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d saved/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17040254198/zip" > /tmp/v5.zip
+          unzip -q /tmp/v5.zip -d saved/v5
+      - name: Offline V6 metadata rerank over the 868 frozen places
+        run: |
+          python3 -m py_compile scripts/photo_v6_castle_*.py
+          python3 -u scripts/photo_v6_castle_work.py metadata --v5 saved/v5 --results saved/results/chateau --plan saved/plan/chateau.json --labels scripts/photo_v6_claude_labels.json --out castle-v6-metadata
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V6-metadonnees-868
+          path: castle-v6-metadata/
+          if-no-files-found: warn
+          retention-days: 30
+  human-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore the frozen V5 audit
+        run: |
+          mkdir -p saved/v5
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17040254198/zip" > /tmp/v5.zip
+          unzip -q /tmp/v5.zip -d saved/v5
+      - name: Render exactly 387 remarkable candidates on eight sheets
+        run: |
+          python3 -u scripts/photo_v6_castle_work.py sheets --v5 saved/v5 --labels scripts/photo_v6_claude_labels.json --out castle-v5-387
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V5-387-remarquables-audit-integral
+          path: castle-v5-387/
+          if-no-files-found: warn
+          retention-days: 30
+  visual-screen:
+    needs: [metadata, human-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU vision dependencies
+        run: |
+          python3 -m pip install 'torch==2.6.0' --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install 'transformers==4.49.0' 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-V6-metadonnees-868
+          path: castle-v6-metadata
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-V5-387-remarquables-audit-integral
+          path: castle-v5-387
+      - name: Restore exact audited calibration thumbnails
+        run: |
+          mkdir -p saved/v5
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17040254198/zip" > /tmp/v5.zip
+          unzip -q /tmp/v5.zip -d saved/v5
+      - name: CLIP calibration and V6 visual screening on CPU
+        run: |
+          python3 -u scripts/photo_v6_castle_clip.py --v5 saved/v5 --metadata castle-v6-metadata --human castle-v5-387 --labels scripts/photo_v6_claude_labels.json --out castle-v6-clip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V6-filtre-visuel-CLIP
+          path: castle-v6-clip/
+          if-no-files-found: warn
+          retention-days: 30
