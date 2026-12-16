@@ -1,0 +1,32 @@
+name: PHOTO V4 - relief GeoTIFF prototypes
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-relief-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -m pip install 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'rasterio>=1.4,<2'
+      - name: Export four verified GeoTIFF windows
+        run: |
+          python3 -u scripts/photo_v4_relief_windows.py --catalogue reference --registry rarity-frozen-v1.json --output relief --cache /tmp/dem-tiles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-relief-prototype-4-GeoTIFF
+          path: relief/
+          if-no-files-found: warn
