@@ -1,0 +1,90 @@
+name: PHOTO V3 - deep discovery qualification
+on:
+  push:
+    branches: [essai-photo-v3-rarete]
+    paths: ['.github/workflows/photo-v3-deep.yml']
+permissions:
+  contents: read
+concurrency:
+  group: photo-v2-national
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference-catalogue
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests
+        run: |
+          python -m py_compile scripts/photo_audit.py scripts/photo_deep_v3.py
+          python -m unittest discover -s scripts -p 'test_photo_*v*.py' -v
+      - name: Select balanced rarity witnesses
+        run: |
+          python - <<'PY'
+          import json,pathlib,collections,hashlib
+          root=pathlib.Path('reference-catalogue')
+          rarity={k:v for f in (root/'atlas-v1-delivery/shards').glob('*.json') for k,v in json.loads(f.read_text()).items()}
+          places={}
+          for f in sorted((root/'enrichi').glob('*/lieux/*.json')):
+              if f.name=='index.json':continue
+              for p in json.loads(f.read_text())['elements']:places.setdefault(str(p['id']),p)
+          ids=['n2876574206','n582648418','n7734137126','w68283896','w68283920','w28696571']
+          for tier in (0,1,2):
+              pool=[k for k,p in places.items() if rarity.get(k)==tier and not p.get('img') and p.get('n') and k not in ids]
+              pool.sort(key=lambda k:hashlib.sha256(('deep-v3:'+k).encode()).hexdigest())
+              ids.extend(pool[:10])
+          assert len(ids)==36 and len(set(ids))==36
+          pathlib.Path('witnesses.json').write_text(json.dumps(ids))
+          pathlib.Path('witness-rarity.json').write_text(json.dumps({k:rarity.get(k) for k in ids}))
+          PY
+      - name: Baseline same 36 places
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --ids-file witnesses.json --identity-v2 --direct-category --title-search --limit 36 --output baseline.json
+          mv photo-review.html baseline.html
+      - name: Deep same 36 places
+        run: |
+          python scripts/photo_audit.py --catalogue-root reference-catalogue/enrichi --national --ids-file witnesses.json --identity-v2 --direct-category --title-search --deep-v3 --limit 36 --output deep.json
+          mv photo-review.html deep.html
+      - name: Compare and retain per-place errors
+        run: |
+          python - <<'PY'
+          import json,collections,pathlib
+          a=json.load(open('baseline.json')); b=json.load(open('deep.json')); tiers=json.load(open('witness-rarity.json'))
+          assert a['complete'] and b['complete']
+          assert [r['id'] for r in a['results']]==[r['id'] for r in b['results']]
+          result={}
+          for label,report in [('baseline',a),('deep',b)]:
+              groups=collections.defaultdict(collections.Counter)
+              for row in report['results']:
+                  c=groups[str(tiers[row['id']])]
+                  c['searched']+=1
+                  c['reviewable']+=any(x.get('quality') in ('review','priority_review') for x in row['candidates'])
+                  c['priority']+=any(x.get('quality')=='priority_review' for x in row['candidates'])
+                  c['request_errors']+=sum(row.get('request_errors',{}).values())
+              result[label]={'by_rarity':groups,'errors':report['errors'],'automatically_approved':report['automatically_approved']}
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          pathlib.Path('comparison.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          assert not a['errors'] and not b['errors'], 'Partial evidence: retry only affected places'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v3-deep-qualification
+          path: |
+            witnesses.json
+            witness-rarity.json
+            baseline.json
+            baseline.html
+            deep.json
+            deep.html
+            comparison.json
