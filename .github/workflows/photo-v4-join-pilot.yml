@@ -1,0 +1,66 @@
+name: PHOTO V4 - exact ID pilot Isere Finistere
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-join-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v4-join-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - name: Test recovery and pilot logic
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_photo_v4*.py' -v
+      - name: Recover all completed historical batches including remarkable production
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 16985594983 16989865895 16989901456 16992488764 17005050660 17006302164 17006463226 17016011466; do
+            mkdir -p saved/$id
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/$id.zip"
+            unzip -q "/tmp/$id.zip" -d saved/$id
+          done
+          python3 scripts/photo_v4_recover.py --inputs saved --output recovered --frozen-registry rarity-frozen-v1.json --registry-sha256 6ac6fb55395d3ad23cd529bc448fe12dfcec8fdd34c1a7e431c67b8f45ab2db4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-v4-recovered-frozen
+          path: recovered/
+      - uses: actions/cache@v4
+        with:
+          path: photo-v4-api-cache
+          key: photo-v4-pilot-api-${{ github.run_id }}
+          restore-keys: photo-v4-pilot-api-
+      - name: Exact identifier joins and grouped metadata (maximum 50 requests)
+        run: |
+          python3 scripts/photo_v4_join_pilot.py --catalogue reference --registry rarity-frozen-v1.json --departments scripts/photo_v4_pilot_ids.json --saved recovered/saved-evidence.json --output pilot --cache photo-v4-api-cache
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-exact-id-pilot
+          path: pilot/
+      - name: Assert pilot completed without network errors
+        run: |
+          python3 - <<'PY'
+          import json
+          s=json.load(open('pilot/summary.json'))
+          assert s['calls']<=50 and s['published']==0
+          assert s['pilot_size']>0
+          assert not s['errors'], 'Partial evidence saved; network errors require review'
+          PY
