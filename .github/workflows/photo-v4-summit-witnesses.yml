@@ -1,0 +1,30 @@
+name: PHOTO V4 - summit category witnesses
+on:
+  push:
+    branches: [essai-photo-v4-jointures]
+    paths: ['.github/workflows/photo-v4-summit-witnesses.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  witnesses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - name: Retrieve known summit categories and licence evidence
+        run: |
+          python3 scripts/photo_v4_summit_witnesses.py --catalogue reference --output summit-witnesses
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-v4-summit-witnesses
+          path: summit-witnesses/
