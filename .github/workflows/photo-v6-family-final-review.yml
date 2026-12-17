@@ -1,0 +1,52 @@
+name: PHOTO V6 - validation 213 et audits finaux familles
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v6-family-final-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v6-family-final-review
+  cancel-in-progress: false
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        group: [chapelles-classiques, rattrapage-et-panoramas]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore exactly the previous audited family evidence
+        run: |
+          set -euo pipefail
+          for spec in "chapelle:17089546716" "lac:17090051624" "cascade:17090541518"; do
+            family="${spec%:*}"
+            artifact="${spec#*:}"
+            mkdir -p "saved/$family"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "/tmp/$family.zip"
+            unzip -q "/tmp/$family.zip" -d "saved/$family"
+          done
+      - name: Verify committed registries then render frozen last audit
+        run: |
+          python3 -m py_compile scripts/photo_families_v6.py scripts/photo_families_finalize.py
+          python3 -u scripts/photo_families_finalize.py --saved saved --labels scripts/photo_families_claude_272.json --approved data/photo-approved --out family-final --group "$GROUP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V6-${{ matrix.group }}-audit-final
+          path: |
+            family-final/${{ matrix.group }}/
+            family-final/${{ matrix.group }}-selection.json
+            family-final/final-summary.json
+            family-final/decisions-rattrapage.csv
+          if-no-files-found: warn
+          retention-days: 30
