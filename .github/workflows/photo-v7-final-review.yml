@@ -1,0 +1,50 @@
+name: PHOTO V7 - dernier contrôle ciblé (sans recherche)
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-final-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ['0','1','2','3','special']
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - run: python3 -u scripts/photo_final_review.py "${{ matrix.part }}" --out review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-final-review-${{ matrix.part }}
+          path: review/
+          retention-days: 30
+  credits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - run: python3 scripts/photo_final_review.py credits --out review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-final-credits
+          path: review/
+  frontiere:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' geopandas pyogrio
+      - run: python3 scripts/photo_final_review.py border --out review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-final-frontiere
+          path: review/
