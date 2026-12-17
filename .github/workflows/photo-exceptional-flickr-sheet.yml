@@ -1,0 +1,21 @@
+name: PHOTO CIMES - planche Canigou Flickr
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-exceptional-flickr-sheet.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - run: python3 -u scripts/photo_exceptional_flickr_sheet.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-Canigou-Flickr-CLAUDE
+          path: delivery/
