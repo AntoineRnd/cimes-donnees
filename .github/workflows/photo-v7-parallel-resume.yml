@@ -1,0 +1,146 @@
+name: PHOTO V7 - reprise parallèle sur résultats sauvegardés
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-parallel-resume.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+# Deliberately replace only the old V7 run, whose plan and summit search are archived.
+concurrency:
+  group: photo-v7-next-families
+  cancel-in-progress: true
+jobs:
+  search:
+    name: Recherche (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        group: [grotte, fort, eglise, autres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore exact verified national plan, do not redo planning
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17097384399/zip" > /tmp/plan.zip
+          echo "8a85b6791a56af027600fd7b864f2174b0a291f4ecb54673650c0c2b9663f326  /tmp/plan.zip" | sha256sum -c -
+          mkdir -p next-plan
+          unzip -q /tmp/plan.zip -d next-plan
+          test -s "next-plan/$GROUP.json"
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Search nationwide; no visual rendering in this job
+        run: python3 -u scripts/photo_next_families.py search --plan next-plan --group "$GROUP" --out "next-results/$GROUP" --minutes 55
+      - name: Save candidates and audit selections immediately
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V7-${{ matrix.group }}-candidats
+          path: |
+            next-results/${{ matrix.group }}/summary.json
+            next-results/${{ matrix.group }}/candidats.json
+            next-results/${{ matrix.group }}/audit-selections.json
+            next-results/${{ matrix.group }}/metadata.json
+            next-results/${{ matrix.group }}/category-members.json
+            next-results/${{ matrix.group }}/wikidata.json
+          if-no-files-found: warn
+          retention-days: 30
+  summit_audit:
+    name: Sommets - planches lot ${{ matrix.lot }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {lot: '01', start: 0, end: 50}
+          - {lot: '02', start: 50, end: 150}
+          - {lot: '03', start: 150, end: 250}
+          - {lot: '04', start: 250, end: 350}
+          - {lot: '05', start: 350, end: 450}
+          - {lot: '06', start: 450, end: 550}
+          - {lot: '07', start: 550, end: 651}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LOT: ${{ matrix.lot }}
+      START: ${{ matrix.start }}
+      END: ${{ matrix.end }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore 652 saved candidates and exact 651-image human selection
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17100073619/zip" > /tmp/sommet.zip
+          echo "77e0dbc0af46e85fa790d1a92b648101f5182915c4273b6c4a0a46677bfcf9be  /tmp/sommet.zip" | sha256sum -c -
+          mkdir -p saved-sommet
+          unzip -q /tmp/sommet.zip -d saved-sommet
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Render just this frozen lot; no substitute and no repeat of metadata search
+        run: |
+          PYTHONPATH=scripts python3 -u - <<'PY'
+          import json,os,pathlib
+          from photo_families_v6 import review
+          src=pathlib.Path("saved-sommet")
+          candidates=json.loads((src/"candidats.json").read_text())
+          selected=json.loads((src/"audit-selections.json").read_text())["sommet"]
+          assert len(candidates)==652 and len(selected)==651
+          assert len({r["id"] for r in selected})==651
+          assert [r["numero"] for r in selected]==list(range(1,652))
+          start,end=int(os.environ["START"]),int(os.environ["END"])
+          batch=selected[start:end]
+          assert len(batch)==end-start
+          dest=pathlib.Path("audit")/("lot-"+os.environ["LOT"])
+          dest.mkdir(parents=True,exist_ok=True)
+          (dest/"audit-selection.json").write_text(json.dumps(batch,ensure_ascii=False),encoding="utf-8")
+          summary={"family":"sommet","first_number":start+1,"last_number":end,"total_audit_unique":len(batch),"survey_size":sum(r["sondage"] for r in batch),"notable_audit_size":sum(r["rarity"]!="classique" for r in batch),"published":0}
+          review("sommet",batch,summary,dest)
+          PY
+      - name: Save this independent lot immediately, including partial evidence if needed
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V7-sommet-audit-lot-${{ matrix.lot }}
+          path: audit/
+          if-no-files-found: warn
+          retention-days: 30
+  other_audits:
+    name: Planches (${{ matrix.group }})
+    needs: [search, summit_audit]
+    if: ${{ always() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        group: [grotte, fort, eglise, autres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-V7-${{ matrix.group }}-candidats
+          path: "next-results/${{ matrix.group }}"
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Render review sheets only, never re-run discovery
+        run: python3 -u scripts/photo_next_families.py render --out "next-results/$GROUP"
+      - name: Save review sheets and exact frozen selection
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V7-${{ matrix.group }}-audit
+          path: |
+            next-results/${{ matrix.group }}/audit/
+            next-results/${{ matrix.group }}/audit-render-summary.json
+            next-results/${{ matrix.group }}/summary.json
+            next-results/${{ matrix.group }}/audit-selections.json
+          if-no-files-found: warn
+          retention-days: 30
