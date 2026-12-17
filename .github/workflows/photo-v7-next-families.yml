@@ -1,0 +1,99 @@
+name: PHOTO V7 - recherche nationale des familles restantes
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-next-families.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v7-next-families
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - name: Restore successful national spatial index and OSM identity evidence
+        run: |
+          set -euo pipefail
+          mkdir -p saved/spatial saved/osm
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17029508090/zip" > /tmp/spatial.zip
+          unzip -q /tmp/spatial.zip -d saved/spatial
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17024849427/zip" > /tmp/osm.zip
+          unzip -q /tmp/osm.zip -d saved/osm
+          test -s saved/spatial/france-geotags.jsonl.gz
+          test -s saved/osm/osm-tags.json
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Verify the closed 853-photo registry and new source selection rules
+        run: |
+          python3 scripts/photo_families_closed.py
+          python3 scripts/photo_next_families.py test
+      - name: Build national plan for missing locations only
+        run: |
+          python3 -u scripts/photo_next_families.py plan --catalogue reference --registry rarity-frozen-v1.json --osm saved/osm/osm-tags.json --index saved/spatial/france-geotags.jsonl.gz --approved data/photo-approved --out next-plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-V7-national-plan
+          path: next-plan/
+          retention-days: 30
+  search:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        group: [sommet, grotte, fort, eglise, autres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-V7-national-plan
+          path: next-plan
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Search nationwide, source evidence and license review only
+        run: |
+          python3 -u scripts/photo_next_families.py search --plan next-plan --group "$GROUP" --out "next-results/$GROUP" --minutes 55
+      - name: Save candidate manifests and frozen human audit selections immediately
+        uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-V7-${{ matrix.group }}-candidats
+          path: |
+            next-results/${{ matrix.group }}/summary.json
+            next-results/${{ matrix.group }}/candidats.json
+            next-results/${{ matrix.group }}/audit-selections.json
+            next-results/${{ matrix.group }}/metadata.json
+            next-results/${{ matrix.group }}/category-members.json
+            next-results/${{ matrix.group }}/wikidata.json
+          retention-days: 30
+      - name: Render compact 50-image review sheets, no new searches or substitutions
+        run: |
+          python3 -u scripts/photo_next_families.py render --out "next-results/$GROUP"
+      - name: Save review sheets and exact selection even if image service is interrupted
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V7-${{ matrix.group }}-audit
+          path: |
+            next-results/${{ matrix.group }}/audit/
+            next-results/${{ matrix.group }}/audit-render-summary.json
+            next-results/${{ matrix.group }}/summary.json
+            next-results/${{ matrix.group }}/audit-selections.json
+          if-no-files-found: warn
+          retention-days: 30
