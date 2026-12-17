@@ -1,0 +1,89 @@
+name: PHOTO V7 - planches accélérées sans recherche de commune
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-fast-render.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+# All five candidate exports are persisted. Replace only the slow V7 rendering.
+concurrency:
+  group: photo-v7-next-families
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - name: Restore all five immutable candidate manifests, never redo discovery
+        run: |
+          set -euo pipefail
+          mkdir -p source cache-zips
+          restore() {
+            local name="$1" id="$2" sha="$3"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "source/$name.zip"
+            echo "$sha  source/$name.zip" | sha256sum -c -
+          }
+          restore sommet 17100073619 77e0dbc0af46e85fa790d1a92b648101f5182915c4273b6c4a0a46677bfcf9be
+          restore grotte 17102143315 b618979d04021f6836b2633298f090d62a3c8015cd264412e43a7d667bec748f
+          restore fort 17101958710 29fd2d17f8615defa6461df3e6a3399e21312541b42d57687d9c2cafbf43613e
+          restore eglise 17102894831 47b721d69353061a2e12177354937df1ea8a6d7144a2e9eea0502b1784296a6e
+          restore autres 17104872705 19c7d6b1a501f9c04563d8f11d92a0ab22fa26d36e8f50c77680959c641c214b
+      - name: Recover thumbnails and resolved communes from previous full and partial lots
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17102233485/zip" > cache-zips/old-sommet.zip
+          echo "c8ae797abdb2522998eb634feb9a0d4351472f77a870ba70a5b254089710d78b  cache-zips/old-sommet.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50027581791/artifacts?per_page=100" --jq '.artifacts[] | select((.name | startswith("CIMES-V7-sommet-audit-lot-")) and (.expired == false)) | [.id, .digest] | @tsv' > /tmp/previous.tsv
+          while IFS=$'\t' read -r id digest; do
+            [ -n "$id" ] || continue
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "cache-zips/$id.zip"; then
+              echo "${digest#sha256:}  cache-zips/$id.zip" | sha256sum -c - || rm -f "cache-zips/$id.zip"
+            else
+              rm -f "cache-zips/$id.zip"
+            fi
+          done < /tmp/previous.tsv
+      - name: Freeze 1653 audit selections and seed cached thumbnails
+        run: python3 -u scripts/photo_v7_fast_render.py prepare --source source --cache-zips cache-zips --out prepared
+      - id: matrix
+        run: echo "matrix=$(cat prepared/matrix.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-V7-prepared-audit
+          path: prepared/
+          retention-days: 30
+  render:
+    needs: prepare
+    name: Planches - ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PACK: ${{ matrix.pack }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: CIMES-V7-prepared-audit
+          path: prepared
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Render exact audit selections; reuse images; no per-place commune API
+        run: python3 -u scripts/photo_v7_fast_render.py render --source prepared --out audit --pack "$PACK"
+      - name: Save independent audit pack even if partially interrupted
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V7-audit-pack-${{ matrix.pack }}
+          path: audit/
+          if-no-files-found: warn
+          retention-days: 30
