@@ -1,0 +1,20 @@
+name: PHOTO CIMES - pilote gratuit Flickr via Openverse
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-exceptional-openverse.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  six:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -u scripts/photo_exceptional_openverse.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-pilote-Flickr-Openverse
+          path: delivery/
