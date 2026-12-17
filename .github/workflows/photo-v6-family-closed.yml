@@ -1,0 +1,24 @@
+name: PHOTO V6 - clôture vérifiée des familles
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v6-family-closed.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Validate title exclusion fixtures
+        run: PYTHONPATH=scripts python3 -c 'from photo_families_v6 import fixtures; fixtures()'
+      - name: Verify 678 human-reviewed photos, crop requirements and excluded catalogue IDs
+        run: python3 scripts/photo_families_closed.py --out family-closure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-V6-family-closure-staged
+          path: family-closure/
+          retention-days: 30
