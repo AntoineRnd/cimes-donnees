@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "status": "pending_catalogue_or_rights_review_no_publication",
+  "holds": [
+    {
+      "id": "w139253125",
+      "name": "Sainte-Marie de La Tourette",
+      "pageid": "146909513",
+      "reason": "droits_oeuvre_architecturale; aucun rattrapage",
+      "source": [
+        "https://www.fondationlecorbusier.fr/droits-auteur/gestion-des-droits/",
+        "https://www.fondationlecorbusier.fr/oeuvre-architecture/realisations-couvent-sainte-marie-de-la-tourette-eveux-sur-larbresle-france-1953-1960/",
+        "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006278915/"
+      ]
+    },
+    {
+      "id": "w183918684",
+      "name": "Chapelle Notre-Dame-du-Ski",
+      "pageid": "130595112",
+      "reason": "architecte Jean Toulouse identifié; date de décès et autorisation d'exploitation non établies, donc aucun rattrapage",
+      "source": [
+        "https://www.academiesavoie.org/images/inventaire_m_brocard/1958_Saint-Bon-Courchevel_1650_Belmont-Tramonet.pdf#page=2",
+        "https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000006278937/2026-02-19"
+      ]
+    },
+    {
+      "id": "w309114310",
+      "name": "Notre-Dame de la neige",
+      "lat": 46.068444,
+      "lon": 6.937753,
+      "pageid": "140540027",
+      "reason": "Emosson, Finhaut, Suisse; hors catalogue français, aucun rattrapage; contrôler emprise frontière indépendamment",
+      "source": [
+        "https://www.finhaut.ch/fr/info-point-et-boutique-d-emosson-fp501",
+        "https://35.notrehistoire.ch/entries/lyYKjaLXWnw"
+      ]
+    },
+    {
+      "id": "n6297827839",
+      "name": "Moulin du Saut",
+      "lat": 46.760202,
+      "lon": 6.02053,
+      "pageid": "109490035",
+      "related_id": "n4872925013",
+      "related_name": "Cascade du Moulin du Saut",
+      "related_lat": 46.760115,
+      "related_lon": 6.019945,
+      "reason": "même fichier, même catégorie cascade, distance ~46 m; probable doublon mais ancien moulin/équipement peut être entité distincte; conserver uniquement photo du lieu validé, pas fusionner catalogue sans examen",
+      "source": [
+        "https://www.donnees.franche-comte.developpement-durable.gouv.fr/infos_geo/fiches_cartes/sites/SIT00215.HTM"
+      ]
+    }
+  ]
+}
