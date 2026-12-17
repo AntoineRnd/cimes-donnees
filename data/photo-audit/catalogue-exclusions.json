@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "status": "confirmed_exclusions_staged_not_published",
+  "scope": "catalogue France",
+  "rule": "Exclude listed canonical place IDs and any aliases pointing to them at delivery; never edit frozen source rarity registry.",
+  "remove_place_ids": [
+    "w533807080",
+    "w95197572",
+    "w309114310"
+  ],
+  "exclusions": [
+    {
+      "id": "w533807080",
+      "name": "Chapelle Saint-Hubert",
+      "lat": 50.479046,
+      "lon": 3.634052,
+      "country": "BE",
+      "commune": "Bernissart",
+      "source": [
+        "https://mapcarta.com/fr/W533807080",
+        "https://www.up-belber.be/pdf/Paroisse%20de%20Bernissart.pdf#page=3"
+      ]
+    },
+    {
+      "id": "w95197572",
+      "name": "Kapelle am Schwarzen Kreuz",
+      "lat": 49.145903,
+      "lon": 7.118483,
+      "country": "DE",
+      "commune": "Mandelbachtal",
+      "source": [
+        "https://mapcarta.com/de/W95197572",
+        "https://commons.wikimedia.org/wiki/Category:Chapels_in_Mandelbachtal"
+      ]
+    },
+    {
+      "id": "w309114310",
+      "name": "Notre-Dame de la neige",
+      "lat": 46.068444,
+      "lon": 6.937753,
+      "country": "CH",
+      "commune": "Finhaut (Émosson)",
+      "source": [
+        "https://mapcarta.com/fr/W309114310",
+        "https://www.finhaut.ch/fr/emosson"
+      ]
+    }
+  ],
+  "photo_only_hold_ids": [
+    "w139253125",
+    "w183918684",
+    "w53152339",
+    "w88917953"
+  ],
+  "notes": "Four architectural rights holds only suppress photo, not place. Frozen catalogue and rarity source remain immutable. Moulin du Saut unresolved; no deletion."
+}
