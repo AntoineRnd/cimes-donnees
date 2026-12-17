@@ -1,0 +1,28 @@
+name: PHOTO CIMES - liste des exceptionnelles sans photo
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-exceptional-pilot-list.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -u scripts/photo_exceptional_pilot_list.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-74-exceptionnelles-sans-photo
+          path: delivery/
