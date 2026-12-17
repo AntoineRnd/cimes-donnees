@@ -1,0 +1,31 @@
+name: PHOTO CIMES - image Canigou approuvée
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-canigou-delivery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  photo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - run: |
+          mkdir -p delivery
+          python3 - <<'PY'
+          from PIL import Image,ImageOps
+          import urllib.request,io,pathlib
+          req=urllib.request.Request('https://live.staticflickr.com/1638/26206834051_1b8c8fa9bc_b.jpg',headers={'User-Agent':'CIMES approved photo delivery (https://github.com/AntoineRnd/cimes-donnees)'})
+          with urllib.request.urlopen(req,timeout=30) as resp: raw=resp.read(12000001)
+          assert len(raw)<=12000000
+          im=ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert('RGB')
+          assert im.size==(1024,683),im.size
+          im.save('delivery/n35308286.webp',quality=90)
+          print('CANIGOU',im.size,pathlib.Path('delivery/n35308286.webp').stat().st_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-Canigou-validé
+          path: delivery/
