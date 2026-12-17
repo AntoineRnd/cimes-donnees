@@ -1,0 +1,35 @@
+name: PHOTO V7 - réparation hors ligne des planches
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-review-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13'
+      - name: Recover immutable vignettes, no Wikimedia calls
+        run: |
+          set -euo pipefail
+          restore() {
+            mkdir -p "recovered/$1"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/recovery-$1.zip"
+            echo "$3  /tmp/recovery-$1.zip" | sha256sum -c -
+            unzip -q "/tmp/recovery-$1.zip" -d "recovered/$1"
+          }
+          restore 0 17126135224 940d6a24cce6a29187dd9aeab33fceade858c610b0a712271df40be051e57ea5
+          restore 1 17125276983 286fe3f9410a9f279a8bf3e5a09c7c83f937d9eb6e909fec38c8ace87df06b00
+          restore 2 17125822355 0c571a98f10b7eb84c7ee5a8f10880145f3be01e5a8cf2ea53ab5a78dbcca262
+      - run: python3 scripts/photo_final_review_recovery.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-final-review-repaired
+          path: recovered/

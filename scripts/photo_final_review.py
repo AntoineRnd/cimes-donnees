@@ -33,9 +33,10 @@ def thumb(r,cache):
    if i:raise
    time.sleep(8)
 def line(draw,t,f,w):
- t=str(t)
- while t and draw.textlength(t,font=f)>w:t=t[:-1]
- return t if t==str(t) else t+"…"
+ t=" ".join(str(t).split())
+ if draw.textlength(t,font=f)<=w:return t
+ while t and draw.textlength(t+"…",font=f)>w:t=t[:-1]
+ return t+"…"
 def sheet(rows,path,title,cols=5,nrows=10,crop=False):
  cw,ch=520,385;gap=10;mx=20
  W=2*mx+cols*cw+(cols-1)*gap;H=100+nrows*ch+(nrows-1)*gap+mx
