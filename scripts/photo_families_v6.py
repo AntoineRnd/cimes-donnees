@@ -13,14 +13,20 @@ TYPES={
 "lac":r"lacs?|etangs?|lakes?|ponds?|plans? d eau|retenues?|reservoirs?|mares?|bassins?|lagunes?",
 "cascade":r"cascades?|waterfalls?|chutes?|sauts?|cascat[ae]",
 }
-COMMON_BAD=r"cartes? postales?|postcards?|plans? cadastraux|plan de situation|maps?|blasons?|gravures?|plaques?|panneaux?|logos?|portraits?|archives?|ad|expositions?|festivals?|boites? (?:a|aux) livres?|playgrounds?|aires? de jeux|barriques?|pigeonniers?|centres? commerciaux|shopping cent(?:er|re)s?"
-CHAPEL_BAD=r"interieurs?|interiors?|details?|vitrau[x]|vitrail|stained glass|autels?|altars?|statues?|colonnes?|fenetres?|windows?|niches?|portes?|doors?|portails?|grilles?|escaliers?|salles?|salons?|halls?|lobb(?:y|ies)|corniches?|balcons?|bibliotheques?|librar(?:y|ies)|dependances?|communs?|piscines?|chais?|belvederes?|chemins?|routes?|rues?|roads?|streets?|depuis|view from|vue vers|cimetieres?|cemeteries?"
+COMMON_BAD=r"information boards?|cartes? postales?|postcards?|plans? cadastraux|plan de situation|maps?|blasons?|gravures?|plaques?|panneaux?|logos?|portraits?|archives?|ad|expositions?|festivals?|boites? (?:a|aux) livres?|playgrounds?|aires? de jeux|barriques?|pigeonniers?|centres? commerciaux|shopping cent(?:er|re)s?"
+CHAPEL_BAD=r"nefs?|voutes?|ceilings?|ex votos?|exvotos?|coupoles?|sculptures?|interieurs?|interiors?|details?|vitrau[x]|vitrail|stained glass|autels?|altars?|statues?|colonnes?|fenetres?|windows?|niches?|portes?|doors?|portails?|grilles?|escaliers?|salles?|salons?|halls?|lobb(?:y|ies)|corniches?|balcons?|bibliotheques?|librar(?:y|ies)|dependances?|communs?|piscines?|chais?|belvederes?|chemins?|routes?|rues?|roads?|streets?|depuis|view from|vue vers|cimetieres?|cemeteries?"
+LAKE_EXTRA=r"cygnes?|swans?|observatoires?|pavillons?|stations? d epuration"
+CASCADE_EXTRA=r"asseche(?:e|s|es)?|en aval|dry waterfall"
+HOLD_IDS={"w139253125":"droits_architecte","w183918684":"droits_architecte_a_verifier","w309114310":"hors_perimetre_france","n6297827839":"doublon_catalogue_a_verifier"}
 NATURE_BAD=r"interieurs?|interiors?|details?|poissons?|fishes|insectes?|animaux?|piscines?|barrages? en construction|maquettes?"
 RADIUS={"chapelle":150,"lac":400,"cascade":250}
 def rx(pattern):return re.compile(r"\b(?:"+pattern+r")\b")
 def terms(s):return set(norm(s).split())-STOP-{"file","jpg","jpeg","png","webp"}
+def extra_title_exclusion(family,title):
+    extra={"chapelle":r"nefs?|voutes?|ceilings?|interieurs?|ex votos?|exvotos?|coupoles?|sculptures?|information boards?","lac":LAKE_EXTRA+"|information boards?","cascade":CASCADE_EXTRA+"|information boards?"}
+    return bool(rx(extra[family]).search(norm(title)))
 def rank(family,name,title,cats,exact,edge):
-    typ=rx(TYPES[family]);bad=rx(COMMON_BAD+"|"+(CHAPEL_BAD if family=="chapelle" else NATURE_BAD))
+    typ=rx(TYPES[family]);bad=rx(COMMON_BAD+"|"+(CHAPEL_BAD if family=="chapelle" else NATURE_BAD+"|"+(LAKE_EXTRA if family=="lac" else CASCADE_EXTRA)))
     title=norm(title);cats=[norm(c) for c in cats];exact=norm(exact)
     if bad.search(title) or (exact and bad.search(exact)):return None,"title_or_exact_category_excluded"
     t=bool(typ.search(title));linked=bool(exact and typ.search(exact))
@@ -49,9 +55,15 @@ def fixtures():
     assert rank("cascade","Cascade de l'Aille","CascadeAille.jpg",[],None,{"distance_m":40})[0]
     assert rank("cascade","Cascade du Saut","Cascade de la Roche.jpg",[],None,{"distance_m":20})[0] is None
     assert rank("lac","Lac Vert","Lac Vert.jpg",[],None,{"distance_m":2100})[0] is None
+    assert extra_title_exclusion("chapelle","nef de la chapelle.jpg")
+    assert extra_title_exclusion("lac","Lac des Dames - cygne.jpg")
+    assert extra_title_exclusion("cascade","Cascade asséchée.jpg")
+    assert extra_title_exclusion("cascade","Cascade - en aval.jpg")
+    assert not extra_title_exclusion("lac","vue du lac depuis le belvédère.jpg")
     print("FAMILIES_V6_FIXTURES_OK",flush=True)
 
 def candidates(family,p,r,meta,members):
+    if r["id"] in HOLD_IDS:return [],{HOLD_IDS[r["id"]]:1}
     edges={str(e["pageid"]):e for e in p["nearby"]}
     links=collections.defaultdict(list)
     for cat in r.get("categories",[]):
@@ -108,7 +120,9 @@ def review(family,selected,summary,out):
     rows=[];photo_pause=False;commune_pause=False
     for r in selected:
         c=r["candidates"][0];loc="Commune non déterminée";insee="";loc_err="";img_err="";dest=None
-        if not commune_pause:
+        if r.get("commune_known"):
+            loc,insee=r["commune_known"],r.get("code_insee_known","")
+        elif not commune_pause:
             try:loc,insee=commune(r)
             except Exception as e:
                 loc_err=str(e)
@@ -120,7 +134,7 @@ def review(family,selected,summary,out):
                 img_err=str(e)
                 if getattr(e,"code",None) in (429,503):photo_pause=True
         else:img_err="service image temporairement indisponible"
-        rows.append({"numero":r["numero"],"id":r["id"],"lieu":r["name"],"commune":loc,"code_insee":insee,"rarete":r["rarity"],"sondage":r["sondage"],"lat":r["lat"],"lon":r["lon"],"pageid":str(c["pageid"]),"fichier":c["file"],"commons":c["page"],"licence":c["licence"],"license_url":c["license_url"],"auteur":html.unescape(re.sub("<[^>]+>","",c["artist"])),"largeur_px":c["width"],"hauteur_px":c["height"],"score":c["score"],"source_principale":"Catégorie exacte" if c.get("exact_category") else "Distance et identité typée","vignette":str(dest.relative_to(out)) if dest else "","erreur_vignette":img_err,"erreur_commune":loc_err,"verdict":"","motif":"","commentaire":""})
+        rows.append({"numero":r["numero"],"categorie":r.get("type",family),"passage":r.get("passage","premier"),"ancienne_photo":r.get("ancienne_photo",""),"id":r["id"],"lieu":r["name"],"commune":loc,"code_insee":insee,"rarete":r["rarity"],"sondage":r["sondage"],"lat":r["lat"],"lon":r["lon"],"pageid":str(c["pageid"]),"fichier":c["file"],"commons":c["page"],"licence":c["licence"],"license_url":c["license_url"],"auteur":html.unescape(re.sub("<[^>]+>","",c["artist"])),"largeur_px":c["width"],"hauteur_px":c["height"],"score":c["score"],"source_principale":"Catégorie exacte" if c.get("exact_category") else "Distance et identité typée","vignette":str(dest.relative_to(out)) if dest else "","erreur_vignette":img_err,"erreur_commune":loc_err,"verdict":"","motif":"","commentaire":""})
         if len(rows)%10==0 or len(rows)==len(selected):
             csv_rows(out/"grille-controle.csv",rows)
             print("FAMILY_AUDIT_PROGRESS",family,len(rows),len(selected),"images",sum(bool(r["vignette"]) for r in rows),flush=True)
@@ -129,7 +143,8 @@ def review(family,selected,summary,out):
     title=ImageFont.truetype(BOLD,38);header=ImageFont.truetype(FONT,24);name=ImageFont.truetype(BOLD,23);city=ImageFont.truetype(FONT,21)
     for pidx in range(pages):
         im=Image.new("RGB",(W,H),"#f7f6f1");d=ImageDraw.Draw(im)
-        d.text((mx,20),f"CIMES — {family.capitalize()}s | Audit V6",font=title,fill="#183d30")
+        label={"chapelles-classiques":"Chapelles classiques restantes","rattrapage-et-panoramas":"Dernier rattrapage et panoramas"}.get(family,family.capitalize()+"s")
+        d.text((mx,20),f"CIMES — {label} | Audit V6",font=title,fill="#183d30")
         d.text((mx,66),f"Planche {pidx+1}/{pages} • {pidx*50+1}–{min((pidx+1)*50,len(rows))} sur {len(rows)} | S = sondage ; R = remarquable ; E = exceptionnelle",font=header,fill="#48564e")
         for j,r in enumerate(rows[pidx*50:(pidx+1)*50]):
             x=mx+(j%5)*(cw+gap);y=112+(j//5)*(ch+3)
@@ -147,6 +162,8 @@ def review(family,selected,summary,out):
     summary.update({"images":sum(bool(r["vignette"]) for r in rows),"communes_resolved":sum(bool(r["code_insee"]) for r in rows),"sheets":pages})
     write_json(out/"summary.json",summary)
     (out/"README.txt").write_text("Audit de la famille sur les candidats V6 retenus ; les premières lignes marquées sondage=True constituent le seul échantillon aléatoire (50 au plus si pool inférieur). Les autres lignes complètent le contrôle exhaustif des remarquables et exceptionnelles. Aucune substitution. Indiquer correct / incorrect / incertain dans grille-controle.csv. Incertain ou image manquante = non retenu. Les références et licences sont déjà vérifiées, les identités restent à contrôler. Aucun candidat publié.",encoding="utf-8")
+    if family in ("chapelles-classiques","rattrapage-et-panoramas"):
+        (out/"README.txt").write_text("Contrôle humain complet de cette sélection figée. Il ne s’agit pas d’un nouveau sondage. La colonne passage précise premier contrôle ou deuxième candidat (rattrapage unique). Reporter correct / incorrect / incertain dans grille-controle.csv. Rien de publié.",encoding="utf-8")
     print("FAMILY_V6_AUDIT",json.dumps(summary),flush=True)
     assert summary["images"]==summary["total_audit_unique"],"Incomplete thumbnails, do not substitute"
 
