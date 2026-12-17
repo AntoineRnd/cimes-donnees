@@ -14,16 +14,17 @@ TYPES={
 "cascade":r"cascades?|waterfalls?|chutes?|sauts?|cascat[ae]",
 }
 COMMON_BAD=r"information boards?|cartes? postales?|postcards?|plans? cadastraux|plan de situation|maps?|blasons?|gravures?|plaques?|panneaux?|logos?|portraits?|archives?|ad|expositions?|festivals?|boites? (?:a|aux) livres?|playgrounds?|aires? de jeux|barriques?|pigeonniers?|centres? commerciaux|shopping cent(?:er|re)s?"
-CHAPEL_BAD=r"nefs?|voutes?|ceilings?|ex votos?|exvotos?|coupoles?|sculptures?|interieurs?|interiors?|details?|vitrau[x]|vitrail|stained glass|autels?|altars?|statues?|colonnes?|fenetres?|windows?|niches?|portes?|doors?|portails?|grilles?|escaliers?|salles?|salons?|halls?|lobb(?:y|ies)|corniches?|balcons?|bibliotheques?|librar(?:y|ies)|dependances?|communs?|piscines?|chais?|belvederes?|chemins?|routes?|rues?|roads?|streets?|depuis|view from|vue vers|cimetieres?|cemeteries?"
+RELIGIOUS_INTERIOR_BAD=r"nefs?|voutes?|ceilings?|interieurs?|interiors?|choeurs?|churs?|plafonds?|autels?|fresques?|"
+CHAPEL_BAD=RELIGIOUS_INTERIOR_BAD+r"ex votos?|exvotos?|coupoles?|sculptures?|interieurs?|interiors?|details?|vitrau[x]|vitrail|stained glass|autels?|altars?|statues?|colonnes?|fenetres?|windows?|niches?|portes?|doors?|portails?|grilles?|escaliers?|salles?|salons?|halls?|lobb(?:y|ies)|corniches?|balcons?|bibliotheques?|librar(?:y|ies)|dependances?|communs?|piscines?|chais?|belvederes?|chemins?|routes?|rues?|roads?|streets?|depuis|view from|vue vers|cimetieres?|cemeteries?"
 LAKE_EXTRA=r"cygnes?|swans?|observatoires?|pavillons?|stations? d epuration"
 CASCADE_EXTRA=r"asseche(?:e|s|es)?|en aval|dry waterfall"
-HOLD_IDS={"w139253125":"droits_architecte","w183918684":"droits_architecte_a_verifier","w309114310":"hors_perimetre_france","n6297827839":"doublon_catalogue_a_verifier"}
+HOLD_IDS={"w139253125":"droits_architecte","w183918684":"droits_architecte_a_verifier","w309114310":"hors_perimetre_france","n6297827839":"doublon_catalogue_a_verifier","w533807080":"hors_perimetre_france","w95197572":"hors_perimetre_france","w53152339":"droits_architecte","w88917953":"droits_architecte_a_verifier"}
 NATURE_BAD=r"interieurs?|interiors?|details?|poissons?|fishes|insectes?|animaux?|piscines?|barrages? en construction|maquettes?"
 RADIUS={"chapelle":150,"lac":400,"cascade":250}
 def rx(pattern):return re.compile(r"\b(?:"+pattern+r")\b")
 def terms(s):return set(norm(s).split())-STOP-{"file","jpg","jpeg","png","webp"}
 def extra_title_exclusion(family,title):
-    extra={"chapelle":r"nefs?|voutes?|ceilings?|interieurs?|ex votos?|exvotos?|coupoles?|sculptures?|information boards?","lac":LAKE_EXTRA+"|information boards?","cascade":CASCADE_EXTRA+"|information boards?"}
+    extra={"chapelle":RELIGIOUS_INTERIOR_BAD+r"ex votos?|exvotos?|coupoles?|sculptures?|information boards?","lac":LAKE_EXTRA+"|information boards?","cascade":CASCADE_EXTRA+"|information boards?"}
     return bool(rx(extra[family]).search(norm(title)))
 def rank(family,name,title,cats,exact,edge):
     typ=rx(TYPES[family]);bad=rx(COMMON_BAD+"|"+(CHAPEL_BAD if family=="chapelle" else NATURE_BAD+"|"+(LAKE_EXTRA if family=="lac" else CASCADE_EXTRA)))
@@ -55,7 +56,10 @@ def fixtures():
     assert rank("cascade","Cascade de l'Aille","CascadeAille.jpg",[],None,{"distance_m":40})[0]
     assert rank("cascade","Cascade du Saut","Cascade de la Roche.jpg",[],None,{"distance_m":20})[0] is None
     assert rank("lac","Lac Vert","Lac Vert.jpg",[],None,{"distance_m":2100})[0] is None
-    assert extra_title_exclusion("chapelle","nef de la chapelle.jpg")
+    for term in ("intérieur","nef","chœur","choeur","voûte","plafond","autel","fresque","ceiling","interior"):
+        assert extra_title_exclusion("chapelle",f"Chapelle Saint-Roch {term}.jpg"),term
+        assert rank("chapelle","Chapelle Saint-Roch",f"Chapelle Saint-Roch {term}.jpg",[],None,{"distance_m":25})[0] is None,term
+    assert not extra_title_exclusion("chapelle","Chapelle du Sacré-Cœur.jpg")
     assert extra_title_exclusion("lac","Lac des Dames - cygne.jpg")
     assert extra_title_exclusion("cascade","Cascade asséchée.jpg")
     assert extra_title_exclusion("cascade","Cascade - en aval.jpg")
