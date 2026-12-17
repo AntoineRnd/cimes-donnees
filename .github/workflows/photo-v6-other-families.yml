@@ -1,0 +1,46 @@
+name: PHOTO V6 - chapelles lacs cascades audit national
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v6-other-families.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photo-v6-other-families
+  cancel-in-progress: false
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        family: [chapelle, lac, cascade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m pip install 'Pillow>=11,<13' 'beautifulsoup4>=4.12,<5' 'numpy>=2,<3' 'scipy>=1.14,<2'
+      - name: Restore national plan and Commons evidence
+        run: |
+          set -euo pipefail
+          mkdir -p saved/plan saved/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17030691504/zip" > /tmp/plan.zip
+          unzip -q /tmp/plan.zip -d saved/plan
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17034552532/zip" > /tmp/results.zip
+          unzip -q /tmp/results.zip -d saved/results
+      - name: Offline metadata screening then frozen human audit
+        run: |
+          python3 -m py_compile scripts/photo_families_v6.py
+          python3 -u scripts/photo_families_v6.py --family "$FAMILY" --results "saved/results/$FAMILY" --plan "saved/plan/$FAMILY.json" --out "audit-$FAMILY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CIMES-V6-${{ matrix.family }}-sondage-et-remarquables
+          path: audit-${{ matrix.family }}/
+          if-no-files-found: warn
+          retention-days: 30
