@@ -1,0 +1,30 @@
+name: PHOTO V7 - clôture et couverture (sans recherche)
+on:
+  push:
+    branches: [essai-photo-v5-chateaux-audit]
+    paths: ['.github/workflows/photo-v7-closure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+          persist-credentials: false
+      - run: python3 -m pip install "Pillow>=11,<13" "beautifulsoup4>=4.12,<5" "numpy>=2,<3" "scipy>=1.14,<2"
+      - run: python3 scripts/photo_next_families.py test
+      - run: python3 scripts/photo_v7_closed.py --catalogue reference --out v7-delivery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIMES-V7-closure-verified
+          path: v7-delivery/
+          retention-days: 30

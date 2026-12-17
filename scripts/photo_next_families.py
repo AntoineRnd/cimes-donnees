@@ -41,6 +41,9 @@ def named_cat(name,cat):return bool(cat and matches(name,cat))
 def bad_title(t,title):
     s=norm(str(title).replace("œ","oe").replace("Œ","OE"))
     if rx(COMMON_BAD+"|"+BAD_EXTRA).search(s):return True
+    if rx(r"perimetre rnr|cartes?|maps?|plans?|interieur|interior|vitreaux|vitraux?|autels?|bustes?|frises?|cartouches?|enseignes?|plaques?|hdr|mountain and clouds").search(s):return True
+    if t=="sommet" and rx(r"vue depuis|view from|vue du sommet|view from summit").search(s):return True
+    if rx(r"jeff koons|le corbusier|villa savoye").search(s):return True
     if t in RELIGIOUS and rx(RELIGIOUS_INTERIOR_BAD+BUILDING_BAD).search(s):return True
     if t=="fort" and rx(BUILDING_BAD).search(s):return True
     return False
@@ -51,7 +54,7 @@ def identity(r,title,cats,exact,direct,edge):
     if bad_title(t,title):return None
     if t=="sommet":
         # A photograph can be taken from the valley, but its title/category must identify the summit.
-        if not named:return None
+        if not matches(r["name"],title):return None
     elif not (direct or (exact and (named or typed)) or (named and typed)):
         return None
     if edge and edge["distance_m"]>r["radius_m"]:return None
@@ -280,6 +283,10 @@ def fixtures():
     assert not bad_title("sommet","Dent de Crolles depuis la vallée.jpg")
     assert direct_file("http://commons.wikimedia.org/wiki/Special:FilePath/Photo%20test.jpg")=="Photo test.jpg"
     assert direct_file("https://example.com/image.jpg") is None
+    assert bad_title("reserve","Périmètre RNR exemple.png")
+    assert bad_title("sommet","Vue depuis le sommet.jpg")
+    assert bad_title("eglise","Autel de Saint Martin.jpg")
+    assert identity(r,"Dent du Chat.jpg",["Dent de Crolles"],"Dent de Crolles",False,None) is None
     print("NEXT_FAMILIES_FIXTURES_OK",flush=True)
 
 def main():
@@ -287,6 +294,9 @@ def main():
     for x in ("catalogue","registry","osm","index","approved","plan","out"):p.add_argument("--"+x,type=pathlib.Path)
     p.add_argument("--group",choices=GROUPS);p.add_argument("--minutes",type=int,default=80)
     a=p.parse_args();fixtures()
+    closure=pathlib.Path(__file__).resolve().parents[1]/"data/photo-audit/v7-decisions.json"
+    if a.mode in ("plan","search") and closure.exists() and load(closure).get("status")=="closed_no_more_passes":
+        p.error("V7 closed: no general search; manual review only")
     if a.mode=="plan":plan(a)
     if a.mode=="search":search(a)
     if a.mode=="render":render(a)
