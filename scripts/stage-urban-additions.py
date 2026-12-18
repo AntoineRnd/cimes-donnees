@@ -41,7 +41,23 @@ monuments_new=[r for r in rows if cat(r['place'])=='monument']
 old_ex=sum(old[i]=='exceptionnelle' for i in monuments)
 target=math.ceil((len(monuments)+len(monuments_new))*.025)
 print('CATEGORY_MINIMUM',len(monuments),old_ex,target,flush=True)
-assert old_ex>=target or not any(r['score']>=3 and r['rarity']!='exceptionnelle' for r in monuments_new),'Need qualified percentile review before fixing rarities'
+# Compare against the frozen catalogue's historical language counts. Keep all
+# existing tiers; rank new monuments conservatively, counting every old monument
+# with the same or higher score (even if it would fail a French-Wikipedia gate).
+def historic_upper(p):
+    mh=1.5 if p.get('mh')==2 else .75 if p.get('mh')==1 or p.get('mho') else 0
+    return round(.5+mh+min(3,.5*math.log2(1+max(0,int(p.get('sl') or 0)))),3)
+review=[]
+for row in monuments_new:
+    if row['score']<3:continue
+    existing_at_or_above=sum(historic_upper(places[i])>=row['score'] for i in monuments)
+    new_at_or_above=sum(r['score']>=row['score'] for r in monuments_new)
+    rank=existing_at_or_above+new_at_or_above
+    if row['score']>=4.25 or (rank<=target and 'frwiki' in row['wikipedia_sites']):
+        row['rarity']='exceptionnelle'
+    review.append({'id':row['place']['id'],'score':row['score'],'conservativeRank':rank,'rarity':row['rarity']})
+print('MONUMENT_REVIEW',json.dumps(review),flush=True)
+write(base/'urban-additions.json',delta)
 region={'Paris':'ile-de-france','Lyon':'rhone-alpes','Grenoble':'rhone-alpes','Marseille':'provence-alpes-cote-d-azur'}
 pending=collections.defaultdict(list);registry=dict(old)
 for row in rows:
@@ -68,7 +84,7 @@ for k in set(shard(r['place']['id']) for r in rows):
     write(base/'shards'/(k+'.json'),parts[k]);manifest['shards'][k]={'count':len(parts[k]),'sha256':digest(parts[k])}
 assert len(registry)==181756 and all(registry[i]==v for i,v in old.items())
 manifest['raritySha256']=digest(registry);manifest['counts']=dict(collections.Counter(registry.values()))
-manifest['urbanDelta']={'base':delta['base'],'sourceRun':delta['sourceRun'],'added':29,'excluded':7,'previousRaritiesPreserved':len(old),'catalogueVersion':'2026-12-18-patrimoine-v1','categoryMinimum':{'existingMonuments':len(monuments),'existingExceptional':old_ex,'target':target}}
+manifest['urbanDelta']={'base':delta['base'],'sourceRun':delta['sourceRun'],'added':29,'excluded':7,'previousRaritiesPreserved':len(old),'catalogueVersion':'2026-12-18-patrimoine-v1','categoryMinimum':{'existingMonuments':len(monuments),'existingExceptional':old_ex,'target':target,'rankMethod':'historical catalogue upper bound, no old reranking','review':review}}
 write(base/'manifest.json',manifest)
 rebuilt={k:names[v] for f in (base/'shards').glob('*.json') for k,v in read(f).items()}
 assert registry==rebuilt

@@ -33,3 +33,5 @@ jobs:
           git commit -m "Add 29 reviewed urban landmarks with preserved Atlas rarities"
           git push origin HEAD:refs/heads/essai-raretes-v1-delivery
           git rev-parse HEAD
+
+# Review frozen historical category ranks before addition.
