@@ -1,0 +1,35 @@
+name: Patrimoine urbain - livraison Atlas additive
+on:
+  push:
+    branches: [essai-raretes-v1-delivery]
+    paths: ['.github/workflows/patrimoine-urban-delivery.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: patrimoine-urban-delivery
+  cancel-in-progress: false
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            enrichi
+            atlas-v1-delivery
+            scripts
+      - run: python3 -m pip install 'h3>=4,<5'
+      - name: Append only reviewed landmarks and validate registry invariants
+        run: python3 scripts/stage-urban-additions.py
+      - name: Commit immutable additive dataset
+        run: |
+          git config user.name "CIMES staging automation"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add enrichi/*/lieux atlas-v1-delivery
+          git diff --cached --stat
+          git diff --cached --quiet && exit 1
+          git commit -m "Add 29 reviewed urban landmarks with preserved Atlas rarities"
+          git push origin HEAD:refs/heads/essai-raretes-v1-delivery
+          git rev-parse HEAD
