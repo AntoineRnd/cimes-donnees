@@ -1,0 +1,75 @@
+name: Patrimoine urbain - delta quatre villes
+on:
+  push:
+    branches: [essai-catalogue-enrichi]
+    paths: ['.github/workflows/patrimoine-delta-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: patrimoine-delta-pilot
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AWS_EC2_METADATA_DISABLED: 'true'
+      R2_ENDPOINT: https://88fdaec0ab59e4d1dfad74dde4dd646c.r2.cloudflarestorage.com
+      R2_BUCKET: cimes-atlas
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: f286448a96c1d44420cbfac1b6139e38d3b81b06
+          path: reference
+          sparse-checkout: |
+            scripts
+            enrichi/rhone-alpes/lieux
+            enrichi/ile-de-france/lieux
+            enrichi/provence-alpes-cote-d-azur/lieux
+          persist-credentials: false
+      - name: Validate selection rules
+        run: python3 scripts/test_selection.py
+      - name: Install local readers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          python3 -m pip install 'boto3>=1.37,<2'
+      - name: Restore existing national snapshot, verify exact checksum
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          python3 - <<'PY'
+          import boto3, os, hashlib
+          from botocore.config import Config
+          p='/tmp/france-261201.osm.pbf'
+          client=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],region_name='auto',config=Config(signature_version='s3v4',s3={'addressing_style':'path'},retries={'mode':'standard','total_max_attempts':3},request_checksum_calculation='when_required',response_checksum_validation='when_required'))
+          client.download_file(os.environ['R2_BUCKET'],'sources/osm/france-261201.osm.pbf',p)
+          with open(p,'rb') as f:actual=hashlib.file_digest(f,'sha256').hexdigest()
+          assert actual=='bafdc4bc0c4fe7e33a9bc80ac8e55bdc075d84a3ae45624fbaae08da12ffd05a','Wrong source snapshot'
+          print('Verified existing snapshot',os.path.getsize(p))
+          PY
+      - name: Extract only the changed categories, no complete catalogue reconstruction
+        run: |
+          osmium tags-filter /tmp/france-261201.osm.pbf nwr/amenity=fountain,marketplace,townhall,courthouse nwr/building=marketplace,market_hall,government nwr/office=government -o /tmp/patrimoine.osm.pbf --overwrite
+          rm /tmp/france-261201.osm.pbf
+          osmium export /tmp/patrimoine.osm.pbf -f geojsonseq --add-unique-id=type_id -o /tmp/patrimoine.geojsonseq --overwrite
+      - name: Official commune boundaries and exact delta against production snapshot
+        run: |
+          mkdir -p contours
+          for code in 75056 69123 13055 38185; do
+            curl -fsSL --retry 2 --max-time 30 "https://geo.api.gouv.fr/communes/$code?format=geojson&geometry=contour" -o "contours/$code.json"
+          done
+          python3 scripts/patrimoine_delta.py --geojsonseq /tmp/patrimoine.geojsonseq --reference reference --contours contours --output audit
+          echo '### Candidats potentiels par commune' >> "$GITHUB_STEP_SUMMARY"
+          cat audit/summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patrimoine-delta-quatre-villes
+          path: audit/*.json
+          if-no-files-found: error
