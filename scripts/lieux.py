@@ -110,12 +110,22 @@ def classer(t, area, wd):
     if t.get("place") == "square" and (notable or classe(t) or area >= 1800): return "patrimoine", "monument"
     if tr == "artwork" and t.get("artwork_type") in ("sculpture", "statue", "mural", "installation", "relief", "street_art"):
         if wd or classe(t) or t.get("wikipedia"): return "curiosite", "curiosite"
+    # Le patrimoine protégé ne perd pas son intérêt parce que le bâtiment est encore utilisé.
+    # Halles bâties uniquement : ni marché ordinaire, ni commerce courant, ni stands de rue.
+    if classe(t) and (t.get("building") in ("marketplace", "market_hall") or (t.get("amenity") == "marketplace" and t.get("building") not in (None, "", "no"))) and not any(t.get(k) for k in BANAL):
+        return "patrimoine", "monument"
+    # Office=government n'est pas un bureau commercial. Exception limitée au bâti protégé.
+    if classe(t) and (t.get("office") == "government" or t.get("building") == "government" or t.get("amenity") in ("courthouse", "townhall")) and t.get("building") not in (None, "", "no") and t.get("office") in (None, "government") and not any(t.get(k) for k in BANAL if k != "office"):
+        return "patrimoine", "monument"
     if classe(t) and (t.get("building") in ("civic", "public", "theatre", "museum", "train_station", "townhall", "university", "historic", "palace") or t.get("amenity") in ("theatre", "townhall", "library")) and not any(t.get(k) for k in BANAL):
         return "patrimoine", "monument"
     # nature
     # Parc/jardin nommé : 0,5 ha, ou 0,25 ha pour un lieu documenté ; jamais une aire de jeux.
     if le in ("park", "garden") and (area >= 5000 or ((wd or classe(t) or t.get("wikipedia")) and area >= 2500)): return "nature", "parc"
     if le == "nature_reserve" and (wd or area >= 50000): return "nature", "reserve"
+    # Une fontaine documentée avec natural=water n'est pas un lac miniature.
+    # Conserve le seuil de notoriété existant et ne change aucun autre plan d'eau.
+    if n == "water" and t.get("amenity") == "fountain" and (wd or h or classe(t) or t.get("wikipedia")): return "curiosite", "fontaine"
     if n == "water" and t.get("water") not in ("river", "canal", "stream", "wastewater", "basin", "reflecting_pool") and (wd or area >= 20000): return "nature", "lac"
     if w == "waterfall" or n == "waterfall": return "nature", "cascade"
     if n == "cave_entrance": return "nature", "grotte"

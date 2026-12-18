@@ -28,3 +28,33 @@ assert c({"building":"apartments","heritage":"2"}, 0, "Q1") is None
 assert c({"building":"theatre","heritage":"2"}, 0, None) == ("patrimoine","monument")
 assert c({"leisure":"playground"}, 12000, "Q1") is None
 print("Selection tests OK: mountains, culture, urban nature, exclusions")
+
+
+# Cas réels grenoblois (tags OSM, minimisés aux champs de classification).
+# Fontaine des Trois Ordres, way 236529929 : ne doit pas devenir un lac rejeté pour sa taille.
+assert c({"name": "Fontaine des trois Ordres", "amenity": "fountain", "natural": "water",
+          "fountain": "decorative", "wikipedia": "fr:Fontaine des trois ordres"}, 220, "Q3076251") == ("curiosite", "fontaine")
+# Halles Sainte-Claire, way 32500864, inscrites MH.
+assert c({"name": "Halle Sainte-Claire", "amenity": "marketplace", "building": "yes",
+          "tourism": "attraction", "heritage": "3", "ref:mhs": "PA38000025"}, 1400, "Q22979290") == ("patrimoine", "monument")
+# Préfecture de l'Isère, relation 53331, protégée MH malgré office=government.
+assert c({"name": "Préfecture de l'Isère", "office": "government", "government": "prefecture",
+          "building": "public", "heritage": "2", "ref:mhs": "PA00135711"}, 3000, "Q3146068") == ("patrimoine", "monument")
+
+# Seuils et garde-fous : pas d'ajout massif de commerces, marchés, bureaux ou bassins ordinaires.
+assert c({"amenity": "fountain", "natural": "water"}, 220, None) is None
+assert c({"natural": "water"}, 220, None) is None
+assert c({"natural": "water", "water": "lake"}, 25000, None) == ("nature", "lac")
+assert c({"natural": "water", "water": "lake"}, 1000, "Q1") == ("nature", "lac")
+assert c({"amenity": "fountain", "natural": "water", "ref:mhs": "PA00000001"}, 50, None) == ("curiosite", "fontaine")
+assert c({"amenity": "fountain"}, 0, "Q1") == ("curiosite", "fontaine")
+assert c({"amenity": "marketplace", "building": "yes"}, 1400, "Q1") is None
+assert c({"amenity": "marketplace", "heritage": "2"}, 1400, "Q1") is None
+assert c({"building": "market_hall", "ref:mhs": "PA00000001"}, 1400, None) == ("patrimoine", "monument")
+assert c({"building": "retail", "shop": "supermarket", "ref:mhs": "PA00000001"}, 1400, "Q1") is None
+assert c({"office": "government", "building": "public"}, 3000, "Q1") is None
+assert c({"office": "company", "building": "public", "heritage": "2"}, 3000, "Q1") is None
+assert c({"office": "government", "heritage": "2"}, 0, "Q1") is None
+assert c({"office": "government", "building": "public", "heritage": "2", "shop": "supermarket"}, 3000, "Q1") is None
+assert c({"amenity": "courthouse", "building": "yes", "ref:mhs": "PA00000001"}, 3000, None) == ("patrimoine", "monument")
+print("Protected markets, government buildings and documented fountains: regression tests OK")
